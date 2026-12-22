@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>{{dataset}} Reports Dashboard</title>
+    <meta name="description" content="{{dataset}} Reports Dashboard">
+
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/jquery.tablesorter/2.31.3/css/widget.grouping.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/jquery.tablesorter/2.31.3/css/theme.bootstrap_4.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.3/font/bootstrap-icons.css">
+
+    <style type="text/css">
+      a {text-decoration: none;}
+      .group-name {font-weight: normal;}
+      td, th {text-align: left; vertical-align: top;}
+      .description {
+            text-align: center;
+            display: block;
+            margin: auto;
+        }
+        .container {
+            max-width: 80vw;
+            display: block;
+            margin: auto;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .loci-cell {
+            cursor: pointer;
+            transition: all 0.3s ease;
+            height: 30px;
+            width: 120px;
+            display: inline-block;
+            background-color: #888;
+            padding: 4px;
+            border-radius: 4px;
+            color: transparent;
+            overflow: hidden;
+        }
+        .loci-cell * {
+            visibility: hidden;
+        }
+        .loci-cell.revealed {
+            background-color: transparent;
+            color: inherit;
+            height: auto;
+            width: auto;
+            overflow: visible;
+        }
+        .loci-cell.revealed * {
+            visibility: visible;
+        }
+        .loci-column-hidden {
+            display: none;
+        }
+        .d-none {
+            display: none !important;
+        }
+
+      /* Center only the Link column in the report-table */
+      #report-table th:nth-child(9), #report-table td:nth-child(9) {
+        text-align: center;
+      }
+
+      /* Hide the blur/unblur button when loci column is hidden */
+      .blur-btn-hidden {
+        display: none !important;
+      }
+
+      /* Style the affected status dropdown to match tablesorter filter inputs */
+      #affectedStatusDropdown {
+        width: 100%;
+        padding: 4px 6px;
+        border: 1px solid #767676;
+        border-radius: 3px;
+        font-size: 12px;
+        height: 28px;
+        box-sizing: border-box;
+        background-color: #fff;
+      }
+
+    </style>
+  </head>
+
+  <body>
+    <nav class="navbar navbar-dark bg-dark justify-content-start">
+      <a class="navbar-brand p-3" href="#">{{dataset}} Reports Dashboard</a>
+    </nav>
+
+    <div class="container">
+        <div class="mt-4 mb-5">
+            <div class="alert alert-info shadow-sm d-flex align-items-center mb-4" role="alert">
+                <i class="bi bi-info-circle-fill me-3 fs-4"></i>
+                <div class="mb-0">
+                    Click <button class="btn btn-success btn-sm mx-1">Open</button> to view full STRipy reports for an
+                    individual.
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-md-6">
+                    <div class="card h-100 shadow-sm border-0">
+                        <div class="card-header bg-primary text-white d-flex align-items-center">
+                            <i class="bi bi-eye-fill me-2"></i>
+                            <h5 class="card-title mb-0">Loci of Interest</h5>
+                        </div>
+                        <div class="card-body bg-light">
+                            <p class="card-text text-muted mb-3">
+                                Hidden by default. Displays flagged loci for each sample. Colour indicates significance:
+                            </p>
+
+                            <div class="d-flex flex-wrap gap-2 mb-4 justify-content-center">
+                                <span class="badge rounded-pill"
+                                    style="background-color: Red; color: white;">Pathogenic</span>
+                                <span class="badge rounded-pill"
+                                    style="background-color: Orange; color: white;">Intermediate</span>
+                                <span class="badge rounded-pill" style="background-color: Pink; color: black;">One Hit
+                                    AR</span>
+                                <span class="badge rounded-pill"
+                                    style="background-color: Grey; color: white;">Unknown</span>
+                            </div>
+
+                            <ul class="list-group list-group-flush mb-4 shadow-sm rounded">
+                                <li
+                                    class="list-group-item bg-white d-flex flex-column gap-2 text-center align-items-center">
+                                    <button class="btn btn-secondary">Show Loci of Interest</button>
+                                    <small class="text-muted">Reveals the column. Values are initially hidden. Click an
+                                        individual cell to reveal flagged loci.</small>
+                                </li>
+                                <li
+                                    class="list-group-item bg-white d-flex flex-column gap-2 text-center align-items-center">
+                                    <button class="btn btn-danger">Unblur All Loci</button>
+                                    <small class="text-muted">Reveals all values and displays a filter box allowing you
+                                        to hide specific loci (e.g. frequent or noisy results).</small>
+                                </li>
+                            </ul>
+
+                            <div class="alert alert-warning mb-0 p-2 d-flex align-items-start border-warning border-start border-4 small"
+                                role="alert">
+                                <i class="bi bi-exclamation-triangle-fill me-2 mt-1"></i>
+                                <div>
+                                    <strong>Filtering Note:</strong> When revealed, the column can be filtered like any
+                                    other. Using this filter will limit the displayed rows <em>even if values are not
+                                        revealed</em>.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="card h-100 shadow-sm border-0">
+                        <div class="card-header bg-secondary text-white d-flex align-items-center">
+                            <i class="bi bi-clipboard-x me-2"></i>
+                            <h5 class="card-title mb-0">Missing Loci</h5>
+                        </div>
+                        <div class="card-body bg-light d-flex flex-column">
+                            <p class="card-text text-muted mb-4">
+                                Shows loci present in the panel for the given Report Type, but absent from STRipy data
+                                for a sample.
+                            </p>
+
+                            <div class="alert bg-white border mb-4 p-3 rounded shadow-sm d-flex align-items-start"
+                                role="alert">
+                                <i class="bi bi-lightbulb-fill text-warning fs-4 me-3 mt-1"></i>
+                                <div class="small">
+                                    <strong>Why does this happen?</strong><br>
+                                    This can happen when a sample was processed before a locus was added to the STRipy
+                                    catalogue.
+                                </div>
+                            </div>
+
+                            <div
+                                class="d-flex align-items-center p-3 border border-info rounded bg-white shadow-sm mt-auto">
+                                <div class="bg-info bg-opacity-10 p-2 rounded-circle me-3 d-flex align-items-center justify-content-center"
+                                    style="width: 48px; height: 48px;">
+                                    <i class="bi bi-arrow-repeat text-info fs-4"></i>
+                                </div>
+                                <div>
+                                    <p class="mb-0 small text-muted">These samples can be <strong>re-genotyped on
+                                            request</strong> to capture all current loci.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div style="text-align: center;">
+            <button id="toggleButton" class="btn btn-success" onclick="toggleTableVisibility()">
+                Show Report Loci Reference Table
+            </button>
+        </div>
+
+        <br>
+
+        <div id="lociTableContainer" style="display: none;">
+            <table class="table tablesorter" id="loci-table">
+                <thead>
+                    <tr>
+                        <th>Report Type</th>
+                        <th>Total Loci</th>
+                        <th>Full Loci List</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Default</strong></td>
+                        <td>62</td>
+                        <td>ABCD3, AFF2, AR, ARX_1, ARX_2, ATN1, ATXN1, ATXN10, ATXN2, ATXN3, ATXN7, ATXN8OS, BEAN1, C9ORF72, CACNA1A, CBL, CNBP, COMP, CSTB, DAB1, DIP2B, DMD, DMPK, EIF4A3, FGF14, FMR1, FOXL2, FXN, GIPC1, GLS, HOXA13_1, HOXA13_2, HOXA13_3, HOXD13, HTT, JPH3, LRP12, MARCHF6, NOP56, NOTCH2NLC, NUTM2B-AS1, PABPN1, PHOX2B, PPP2R2B, PRDM12, PRNP, RAPGEF2, RILPL1, RUNX2, SAMD12, SOX3, STARD7, TBP, TBX1, TCF4, THAP11, TNRC6A, VWA1, XYLT1, YEATS2, ZFHX3, ZIC2, ZIC3</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Default with exclusions</strong></td>
+                        <td>59</td>
+                       <td>The same list as default, but excludes C9ORF72, HTT, and PRNP</td>
+                    </tr>
+
+                    <tr>
+                        <td><strong>Paediatric</strong></td>
+                        <td>31</td>
+                        <td>AFF2, ARX_2, ATXN2, ATXN3, ATXN7, CBL, COMP, CSTB, DIP2B, DMD, DMPK, EIF4A3, FMR1, FOXL2, FXN, GLS, HOXA13_1, HOXA13_2, HOXA13_3, HOXD13, PHOX2B, PPP2R2B, PRDM12, RUNX2, SOX3, TBP, TBX1, VWA1, XYLT1, ZIC2, ZIC3</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <main class="container mt-4 mb-4">
+
+    <div class="d-flex justify-content-center gap-2 mb-3">
+        <button id="toggleLociColumn" class="btn btn-secondary" onclick="toggleLociColumn()">
+            Show Loci of Interest
+        </button>
+        <button id="toggleBlurBtn" class="btn btn-danger" onclick="toggleBlurAllLoci()">
+            Unblur All Loci
+        </button>
+        <div id="locusFilterContainer" class="dropdown d-none">
+            <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                Hide Loci...
+            </button>
+            <ul id="locusFilterDropdown" class="dropdown-menu" style="max-height: 250px; overflow-y: auto;">
+            </ul>
+        </div>
+    </div>
+
+    <div class="tab-pane fade show active" id="results-tab-pane" role="tabpanel" tabindex="0">
+        <table class="table tablesorter" id="report-table">
+            <thead>
+                <tr>
+                <th class="group-false">Sample</th>
+                <th class="group-false">Family</th>
+                <th class="group-false">Ext.ID</th>
+                <th class="group-false">Ext.Sample</th>
+                <th class="group-false">Affected Status</th>
+                <th class="group-false">Report Type</th>
+                <th class="group-false sorter-shortDate" data-date-format="yyyy-mm-dd">Date</th>
+                <th class="group-false">Missing Loci</th>
+                <th class="group-false loci-column loci-column-hidden">Loci of Interest</th>
+                <th class="group-false">Link</th>
+
+                </tr>
+            </thead>
+            <tbody>
+
+                {% for report in reports %}
+                    <tr>
+                        <td>{{report.sample}}</td>
+                        <td>{{report.family}}</td>
+                        <td>{{report.ext_participant}}</td>
+                        <td>{{report.ext_sample}}</td>
+                        <td>{{report.affected_status}}</td>
+                        <td>{{report.report_type}}</td>
+                        <td>{{report.run_date}}</td>
+                        <td>{{report.missing}}</td>
+                        <td class="loci-column loci-column-hidden">
+                            <div class="loci-cell">
+                                {% if report.loci_of_interest %}
+                                {% for color, loci in report.loci_of_interest.items() %}
+                                {% for locus in loci %}
+                                <span class="locus-tag" data-locus="{{locus}}" style="background-color: {{color}}; padding: 2px 6px; border-radius: 3px; margin: 2px; display: inline-block;">{{locus}}</span>
+                                {% endfor %}
+                                {% endfor %}
+                                {% else %}
+                                <span style="color: #ccc;">—</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td><button class="btn btn-success btn-sm" onclick="window.open('{{report.url}}', '_blank')">Open</button></td>
+
+                    </tr>
+
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.5.1/dist/jquery.min.js" integrity="sha384-ZvpUoO/+PpLXR1lu4jmpXWu80pZlYUAfxl5NsBMWOEPSjUn/6Z/hRTt8+pR6L4N2" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery.tablesorter/2.31.3/js/jquery.tablesorter.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery.tablesorter/2.31.3/js/jquery.tablesorter.widgets.min.js"></script>
+
+    <script type="text/javascript">
+      $(document).ready(function() {
+
+        // Tablesorter: configure report table
+        $("#report-table").tablesorter({
+          theme : "bootstrap",
+          sortList : [[0,0]],
+          widgets : ["zebra", "filter", "columns"],
+          widgetOptions : {
+            columns: ["", ""],
+            filter_functions : {
+              4 : true  // Enable custom filter for column 4 (Affected Status)
+            }
+          }
+        })
+
+        // Hide the filter cell for loci column (index 8) on load since column starts hidden
+        // Replace the Affected Status filter (index 4) with a dropdown
+        setTimeout(function() {
+          const filterRow = document.querySelector('#report-table .tablesorter-filter-row');
+          if (filterRow) {
+            // Hide loci column filter
+            if (filterRow.cells[8]) {
+              filterRow.cells[8].style.display = 'none';
+            }
+            // Replace Affected Status filter with dropdown while keeping the input hidden
+            if (filterRow.cells[4]) {
+              const cell = filterRow.cells[4];
+              const originalInput = cell.querySelector('input');
+
+              if (originalInput) {
+                // Hide the original input but keep it for tablesorter
+                originalInput.style.display = 'none';
+
+                // Create and insert the dropdown
+                const dropdown = document.createElement('select');
+                dropdown.id = 'affectedStatusDropdown';
+                dropdown.className = 'form-select form-select-sm';
+                dropdown.onchange = function() { filterByAffectedStatus(this.value); };
+
+                const optionAll = document.createElement('option');
+                optionAll.value = '';
+                optionAll.textContent = 'All';
+                dropdown.appendChild(optionAll);
+
+                const optionAffected = document.createElement('option');
+                optionAffected.value = 'Affected';
+                optionAffected.textContent = 'Affected';
+                dropdown.appendChild(optionAffected);
+
+                const optionUnaffected = document.createElement('option');
+                optionUnaffected.value = 'Unaffected';
+                optionUnaffected.textContent = 'Unaffected';
+                dropdown.appendChild(optionUnaffected);
+
+                cell.insertBefore(dropdown, originalInput);
+              }
+            }
+          }
+        }, 100);
+
+        // Add click handler to reveal blurred loci cells
+        $(".loci-cell").click(function() {
+          $(this).toggleClass("revealed");
+          updateBlurButtonState();
+        });
+
+        // Populate the locus filter dropdown with unique loci and their counts
+        populateLocusFilter();
+
+        // Hide the blur/unblur button if loci column is hidden on load
+        const lociColumns = document.querySelectorAll('.loci-column');
+        const blurBtn = document.getElementById('toggleBlurBtn');
+        if (lociColumns.length && lociColumns[0].classList.contains('loci-column-hidden') && blurBtn) {
+          blurBtn.classList.add('blur-btn-hidden');
+        }
+      })
+
+      function updateBlurButtonState() {
+        const cells = document.querySelectorAll('.loci-cell');
+        const button = document.getElementById('toggleBlurBtn');
+        const anyRevealed = Array.from(cells).some(cell => cell.classList.contains('revealed'));
+        button.textContent = anyRevealed ? 'Re-blur All Loci' : 'Unblur All Loci';
+
+        // Update filter dropdown visibility
+        updateFilterVisibility();
+      }
+
+      function updateFilterVisibility() {
+        const cells = document.querySelectorAll('.loci-cell');
+        const columns = document.querySelectorAll('.loci-column');
+        const filterContainer = document.getElementById('locusFilterContainer');
+
+        const allRevealed = Array.from(cells).every(cell => cell.classList.contains('revealed'));
+        const columnVisible = !columns[0].classList.contains('loci-column-hidden');
+
+        // Show filter only when column is visible AND all cells are revealed
+        if (allRevealed && columnVisible) {
+          filterContainer.classList.remove('d-none');
+        } else {
+          filterContainer.classList.add('d-none');
+        }
+      }
+
+      function populateLocusFilter() {
+        const locusCounts = {};
+
+        // Count occurrences of each locus
+        document.querySelectorAll('.locus-tag').forEach(tag => {
+          const locus = tag.dataset.locus;
+          if (locus) {
+            locusCounts[locus] = (locusCounts[locus] || 0) + 1;
+          }
+        });
+
+        // Sort loci alphabetically
+        const sortedLoci = Object.keys(locusCounts).sort();
+
+        // Add checkboxes to the dropdown using Bootstrap list items
+        const dropdown = document.getElementById('locusFilterDropdown');
+        sortedLoci.forEach(locus => {
+          const li = document.createElement('li');
+          const label = document.createElement('label');
+          label.className = 'dropdown-item';
+          label.style.cursor = 'pointer';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.className = 'form-check-input me-2';
+          checkbox.value = locus;
+          checkbox.onchange = filterByLocus;
+          label.appendChild(checkbox);
+          label.appendChild(document.createTextNode(`${locus} (${locusCounts[locus]})`));
+          li.appendChild(label);
+          dropdown.appendChild(li);
+        });
+      }
+
+      function filterByLocus() {
+        const checkboxes = document.querySelectorAll('#locusFilterDropdown input[type="checkbox"]:checked');
+        const selectedLoci = Array.from(checkboxes).map(cb => cb.value);
+        const locusTags = document.querySelectorAll('.locus-tag');
+
+        locusTags.forEach(tag => {
+          if (selectedLoci.includes(tag.dataset.locus)) {
+            tag.style.display = 'none';
+          } else {
+            tag.style.display = 'inline-block';
+          }
+        });
+      }
+
+      function toggleTableVisibility() {
+        const tableContainer = document.getElementById('lociTableContainer');
+        const button = document.getElementById('toggleButton');
+
+          if (tableContainer.style.display === 'none') {
+              // Show the table
+              tableContainer.style.display = 'block';
+              // Change button text to Hide
+              button.textContent = 'Hide Report Loci Reference Table';
+          } else {
+              // Hide the table
+              tableContainer.style.display = 'none';
+              // Change button text to Show
+              button.textContent = 'Show Report Loci Reference Table';
+          }
+      }
+
+      function toggleLociColumn() {
+        const columns = document.querySelectorAll('.loci-column');
+        const filterRow = document.querySelector('#report-table .tablesorter-filter-row');
+        const button = document.getElementById('toggleLociColumn');
+        const blurBtn = document.getElementById('toggleBlurBtn');
+        const isHidden = columns[0].classList.contains('loci-column-hidden');
+
+        columns.forEach(col => {
+          if (isHidden) {
+            col.classList.remove('loci-column-hidden');
+          } else {
+            col.classList.add('loci-column-hidden');
+          }
+        });
+
+        // Also hide/show the filter input for the loci column (index 8)
+        if (filterRow) {
+          const filterCell = filterRow.cells[8];
+          if (filterCell) {
+            filterCell.style.display = isHidden ? '' : 'none';
+          }
+        }
+
+        button.textContent = isHidden ? 'Hide Loci of Interest' : 'Show Loci of Interest';
+
+        // Hide/show the blur/unblur button
+        if (blurBtn) {
+          if (isHidden) {
+            blurBtn.classList.remove('blur-btn-hidden');
+          } else {
+            blurBtn.classList.add('blur-btn-hidden');
+          }
+        }
+
+        // Update filter dropdown visibility
+        updateFilterVisibility();
+      }
+
+      function toggleBlurAllLoci() {
+        const cells = document.querySelectorAll('.loci-cell');
+        const button = document.getElementById('toggleBlurBtn');
+        const anyRevealed = Array.from(cells).some(cell => cell.classList.contains('revealed'));
+
+        if (anyRevealed) {
+          // Re-blur all cells
+          cells.forEach(cell => {
+            cell.classList.remove('revealed');
+          });
+          button.textContent = 'Unblur All Loci';
+        } else {
+          // Unblur all cells with warning
+          const confirmed = confirm('Warning: This will reveal all Loci of Interest data for all samples. Are you sure you want to continue?');
+          if (confirmed) {
+            cells.forEach(cell => {
+              cell.classList.add('revealed');
+            });
+            button.textContent = 'Re-blur All Loci';
+          }
+        }
+
+        // Update filter dropdown visibility
+        updateFilterVisibility();
+      }
+
+      function filterByAffectedStatus(status) {
+        // Find the hidden tablesorter filter input for column 4
+        const filterRow = document.querySelector('#report-table .tablesorter-filter-row');
+        if (filterRow && filterRow.cells[4]) {
+          const filterInput = filterRow.cells[4].querySelector('input[type="search"]');
+
+          if (filterInput) {
+            // Update the hidden input value
+            filterInput.value = status;
+
+            // Trigger tablesorter's search
+            $(filterInput).trigger('search');
+          }
+        }
+      }
+    </script>
+  </body>
+</html>
