@@ -1,0 +1,71 @@
+# nf-stripy
+
+A Nextflow port of [cpg-flow-stripy](https://github.com/populationgenomics/cpg-flow-stripy): STRipy STR genotyping
+per sequencing group, per-loci-list subset reports, and per dataset an index page and a joint-call VCF. Metamist is
+the source of truth for inputs and the record of outputs. Design: `docs/PLAN.html`. Build notes:
+`docs/IMPLEMENTATION.md`.
+
+## What a run does
+
+1. Builds a sample sheet from `--cohorts` or `--sgids`: each short-read SG with a CRAM, its latest `stripy` record,
+   and what it still needs.
+2. Runs STRipy for SGs without a `stripy` record (all SGs with `--rerun_stripy`). Others reuse their JSON.
+3. Makes each SG's missing subset reports (report types in scope for its dataset), then registers a new `stripy`
+   record holding the full current state: JSON, raw HTML, every report, with per-report meta.
+4. Per dataset in the run, over every SG in the dataset with a `stripy` record: an index page (`dataset_report`
+   record, meta `report_type: index`, `report_subtype: stripy`) and a joint-call VCF (`vcf` record). The joint call
+   is skipped when its SG set hasn't changed since the last one.
+
+Outputs go under `stripy/` in each dataset's main and web buckets, as cpg-flow-stripy's did. No `-analysis` bucket.
+
+## Loci lists and STRipy settings
+
+These live in production-pipelines-configuration, `config/nf-stripy/params.yaml`: which loci each report type shows
+(`loci_lists`), which datasets get each report type (`loci_list_datasets`), `loci_version`, the custom loci BED, and
+STRipy's settings. nf-stripy has no defaults for them, so every run is launched with that file as its params file.
+Bump `loci_version` when a list changes: existing reports stay, and the index shows newly added loci as missing.
+
+## Launch
+
+With analysis-runner, which supplies `arGuid`:
+
+```bash
+analysis-runner seqera \
+    --dataset rdnow \
+    --access-level test \
+    --repository nf-stripy \
+    --revision intial-migration \
+    --main-script main.nf \
+    --params-file params.yaml
+```
+
+`params.yaml` is production-pipelines-configuration's `config/nf-stripy/params.yaml`, with the run's inputs added:
+
+```yaml
+dataset: rdnow
+accessLevel: test
+cohorts: COH17314
+```
+
+Useful params: `--sgids CPG1,CPG2` instead of `--cohorts`, `--rerun_stripy`, `--register false`,
+`--sequencing_type exome`. Defaults and the rest are in `nextflow.config`.
+
+## Images
+
+- `RUN_STRIPY`: `images/stripy:v2.5_91a4ad-1`, as cpg-flow-stripy.
+- Everything else: `params.cpg_container`, built from this repo's `Dockerfile` (nf_base plus jinja2, loguru, pysam
+  and tabix).
+
+## Development
+
+```bash
+uv sync
+uv run pytest              # script unit tests + nextflow -stub wiring tests (skipped without nextflow)
+uv run ruff check . && uv run ruff format --check .
+nextflow lint main.nf modules nextflow.config conf
+```
+
+Offline wiring check by hand: write a sample sheet JSON (see `test/test_nextflow_stub.py`), point
+`process.withName:BUILD_SAMPLESHEET.ext.stub_samplesheet` at it in a config file, and run
+`nextflow run main.nf -stub -profile test -c that.config -params-file test/params.yaml --cohorts COH1 --gene_map <existing file>`.
+`test/params.yaml` is a cut-down stand-in for the production params file.
