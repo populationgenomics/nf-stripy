@@ -1,23 +1,26 @@
 /*
  * STRipy over Metamist cohorts or SGs: per-SG STRipy JSON and HTML, per-loci-list subset reports, and per
- * dataset an index page and a joint-call VCF. Metamist is the source of truth for inputs (CRAMs, existing stripy
- * records) and the record of outputs. See docs/PLAN.html and docs/IMPLEMENTATION.md.
+
+ * dataset a joint-call VCF. Metamist is the source of truth for inputs (CRAMs, existing stripy records) and the
+ * record of outputs. See docs/PLAN.html and docs/IMPLEMENTATION.md.
  *
  * STRipy runs once per SG: an SG with a stripy record reuses its JSON (unless --rerun_stripy), and gets only the
- * report types in scope for its dataset that its record lacks. The index and joint call cover every SG in the
- * dataset with a stripy record, not only this run's.
+ * report types in scope for its dataset that its record lacks. The joint call covers every SG in the dataset with
+ * a stripy record, not only this run's.
+ *
+ * The index page is a separate workflow, stripy_index.nf: it overwrites published pages, which standard access
+ * can't do.
  */
 
 include { BUILD_SAMPLESHEET } from './modules/local/build_samplesheet'
 include { RUN_STRIPY } from './modules/local/run_stripy'
 include { MAKE_REPORTS } from './modules/local/make_reports'
 include { DATASET_STATE } from './modules/local/dataset_state'
-include { MAKE_INDEX } from './modules/local/make_index'
 include { PARSE_GFF } from './modules/local/parse_gff'
 include { JOINT_CALL } from './modules/local/joint_call'
 include { REGISTER_ANALYSIS as REGISTER_STRIPY } from './modules/local/register_analysis'
-include { REGISTER_ANALYSIS as REGISTER_INDEX } from './modules/local/register_analysis'
 include { REGISTER_ANALYSIS as REGISTER_JOINT_CALL } from './modules/local/register_analysis'
+include { bucket; metamistProject; toJson } from './modules/local/common'
 
 /*
  * Types only: the defaults are in nextflow.config. STRipy settings and loci lists have none there: they come from
@@ -57,40 +60,9 @@ params {
     cpg_container: String
 }
 
-/*
- * Output destinations. Each is worked out here and carried in meta: publishDir (conf/base.config) and the record
- * specs both read them from there, so they can't drift apart.
- */
-def bucketLevel() {
-    params.accessLevel == 'test' ? 'test' : 'main'
-}
-
-def metamistProject(ds) {
-    params.accessLevel == 'test' ? "${ds}-test" : ds
-}
-
-// a dataset's bucket: '' (main) or 'web'. <output_root>/<ds>/<bucket> for local runs. No -analysis bucket: PAM
-// gives reviewers access to the main bucket when they need it
-def bucket(ds, kind) {
-    def name = kind ? "${bucketLevel()}-${kind}" : bucketLevel()
-    params.output_root
-        ? uriOf(file(params.output_root).resolve(ds).resolve(name))
-        : "gs://cpg-${ds}-${name}"
-}
-
-// what a dataset's web bucket is served as
-def webUrl(ds) {
-    "https://${bucketLevel()}-web.populationgenomics.org.au/${ds}"
-}
-
 // per-run records, in the analysis dataset: the sample sheet
 def runDir() {
     "${bucket(params.dataset, '')}/stripy/runs/${params.arGuid}"
-}
-
-// gs://bucket/path for cloud paths (Path.toString() drops the scheme), a plain path locally
-def uriOf(path) {
-    path.scheme == 'file' ? path.toString() : path.toUriString()
 }
 
 // a list from config, or a comma/space separated string from the command line
@@ -98,21 +70,10 @@ def idList(param) {
     (param instanceof List) ? param : param.toString().tokenize(', ')
 }
 
-// report type -> loci, for the report types in scope for a dataset
-def listsInScope(ds) {
-    params.loci_list_datasets
-        .findAll { _type, datasets -> ds in datasets }
-        .collectEntries { type, _datasets -> [(type): params.loci_lists[type]] }
-}
-
 // the overrides merged over STRipy's own config.json: the dataset's, if it has any, else the standard ones.
 // As cpg-flow-stripy: a dataset's config replaces the standard one, it isn't merged with it
 def stripyConfig(ds) {
     groovy.json.JsonOutput.toJson(params.stripy_dataset_config[ds] ?: params.stripy_config)
-}
-
-def toJson(value) {
-    groovy.json.JsonOutput.toJson(value)
 }
 
 // what the params block can't check
@@ -182,22 +143,6 @@ def parseRow(r) {
         json: "${mainDir}/${r.sg_id}.stripy.json".toString(),
         html: "${webDir}/${r.sg_id}.stripy.html".toString(),
         reports: r.reports_needed.collectEntries { type -> [(type): "${reportDir}/${r.sg_id}__${type}.html".toString()] },
-    ]
-}
-
-// a dataset's index destinations, and the report types it shows
-def indexMeta(ds) {
-    def webDir = "${bucket(ds, 'web')}/stripy"
-    [
-        dataset: ds,
-        project: metamistProject(ds),
-        webRoot: bucket(ds, 'web'),
-        webUrl: webUrl(ds),
-        indexDir: "${webDir}/${params.loci_version}".toString(),
-        latestDir: webDir,
-        index: "${webDir}/${params.loci_version}/${ds}_index.html".toString(),
-        latest: "${webDir}/${ds}_index.html".toString(),
-        lists: listsInScope(ds),
     ]
 }
 
@@ -285,20 +230,13 @@ workflow {
         REGISTER_STRIPY(MAKE_REPORTS.out.record.map { meta, spec -> [meta.id, spec] }, params.register_wait_minutes)
     }
 
-    // every dataset in the run, once all its SGs' records are built: this run's records overlay Metamist's
+    // every dataset in the run, once all its SGs' records are built: this run's records overlay Metamist's. For
+    // the joint call
     def datasets = rows.map { meta -> [meta.dataset, metamistProject(meta.dataset)] }.unique()
     def records = MAKE_REPORTS.out.record.map { meta, spec -> [meta.dataset, spec] }.groupTuple()
     def states = DATASET_STATE(
         datasets.join(records, remainder: true).map { ds, project, specs -> [ds, project, specs ?: []] },
         params.sequencing_type,
-    )
-
-    MAKE_INDEX(
-        states.map { ds, state -> [indexMeta(ds), state] },
-        file("${projectDir}/assets/index.html.jinja"),
-        params.sequencing_type,
-        params.loci_version,
-        params.arGuid,
     )
 
     // built once, into the common references, if it isn't there yet
@@ -312,7 +250,6 @@ workflow {
     )
 
     if (params.register) {
-        REGISTER_INDEX(MAKE_INDEX.out.record.map { meta, spec -> [meta.dataset, spec] }, params.register_wait_minutes)
         REGISTER_JOINT_CALL(JOINT_CALL.out.record.map { meta, spec -> [meta.dataset, spec] }, params.register_wait_minutes)
     }
 }

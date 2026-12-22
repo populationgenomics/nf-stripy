@@ -42,9 +42,23 @@ process MAKE_INDEX {
     """
 
     stub:
+    // the page is a placeholder, but the record spec comes from the real index_inputs.py
     """
+    printf '%s' ${shellQuote(groovy.json.JsonOutput.toJson(meta.lists))} > loci_lists.json
+
+    index_inputs.py \\
+        --state ${state} \\
+        --loci-lists loci_lists.json \\
+        --web-prefix ${meta.webRoot} \\
+        --web-url ${meta.webUrl} \\
+        --index-uri ${meta.index} \\
+        --latest-uri ${meta.latest} \\
+        --project ${meta.project} \\
+        --sequencing-type ${sequencing_type} \\
+        --loci-version ${loci_version} \\
+        --ar-guid ${ar_guid}
+
     touch ${meta.dataset}_index.html
-    echo '{}' > index.record.json
     """
 }
 

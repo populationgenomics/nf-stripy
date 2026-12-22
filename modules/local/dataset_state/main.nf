@@ -20,7 +20,11 @@ process DATASET_STATE {
     """
 
     stub:
-    // no Metamist: the state is this run's records only, and a test config can set the last joint call's SGs
+    // no Metamist: a test config can hand over a prepared state (stub_state). Otherwise the state is this run's
+    // records only, and a test config can set the last joint call's SGs
+    if (task.ext.stub_state) {
+        return "cp ${task.ext.stub_state} ${dataset}.state.json"
+    }
     def joint_call_sgs = task.ext.stub_joint_call_sgs ? groovy.json.JsonOutput.toJson(task.ext.stub_joint_call_sgs) : 'None'
     """
     python3 - ${records.join(' ')} <<'END_STUB'

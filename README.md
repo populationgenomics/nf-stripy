@@ -12,9 +12,13 @@ the source of truth for inputs and the record of outputs. Design: `docs/PLAN.htm
 2. Runs STRipy for SGs without a `stripy` record (all SGs with `--rerun_stripy`). Others reuse their JSON.
 3. Makes each SG's missing subset reports (report types in scope for its dataset), then registers a new `stripy`
    record holding the full current state: JSON, raw HTML, every report, with per-report meta.
-4. Per dataset in the run, over every SG in the dataset with a `stripy` record: an index page (`dataset_report`
-   record, meta `report_type: index`, `report_subtype: stripy`) and a joint-call VCF (`vcf` record). The joint call
-   is skipped when its SG set hasn't changed since the last one.
+4. Per dataset in the run, over every SG in the dataset with a `stripy` record: a joint-call VCF (`vcf` record,
+   meta `vcf_type: joint_call`, `vcf_subtype: stripy`). Skipped when its SG set hasn't changed since the last one.
+
+The index page is a separate workflow, `stripy_index.nf`: it overwrites the published pages, which standard access
+can't do, so it runs only at the full (or test) access level. Per dataset, over every SG with a `stripy` record, it
+overwrites `stripy/<loci_version>/<dataset>_index.html` and `stripy/<dataset>_index.html` in the web bucket, and
+registers a `dataset_report` (meta `report_type: index`, `report_subtype: stripy`). It reads only record meta.
 
 Outputs go under `stripy/` in each dataset's main and web buckets, as cpg-flow-stripy's did. No `-analysis` bucket.
 
@@ -50,6 +54,19 @@ cohorts: COH17314
 Useful params: `--sgids CPG1,CPG2` instead of `--cohorts`, `--rerun_stripy`, `--register false`,
 `--sequencing_type exome`. Defaults and the rest are in `nextflow.config`.
 
+The index pages, after main.nf has registered the records, with the same params file (no inputs needed):
+
+```bash
+analysis-runner seqera \
+    --dataset rdnow \
+    --access-level full \
+    --repository nf-stripy \
+    --main-script stripy_index.nf \
+    --params-file params.yaml
+```
+
+It indexes the run's dataset; `index_datasets: [ds1, ds2]` indexes others.
+
 ## Images
 
 - `RUN_STRIPY`: `images/stripy:v2.5_91a4ad-1`, as cpg-flow-stripy.
@@ -62,7 +79,7 @@ Useful params: `--sgids CPG1,CPG2` instead of `--cohorts`, `--rerun_stripy`, `--
 uv sync
 uv run pytest              # script unit tests + nextflow -stub wiring tests (skipped without nextflow)
 uv run ruff check . && uv run ruff format --check .
-nextflow lint main.nf modules nextflow.config conf
+nextflow lint main.nf stripy_index.nf modules nextflow.config conf
 ```
 
 Offline wiring check by hand: write a sample sheet JSON (see `test/test_nextflow_stub.py`), point

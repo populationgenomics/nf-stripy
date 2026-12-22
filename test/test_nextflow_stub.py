@@ -13,6 +13,7 @@ import pytest
 pytestmark = pytest.mark.skipif(shutil.which('nextflow') is None, reason='nextflow not installed')
 
 MAIN_NF = Path(__file__).parents[1] / 'main.nf'
+INDEX_NF = Path(__file__).parents[1] / 'stripy_index.nf'
 PARAMS = Path(__file__).parent / 'params.yaml'  # stands in for production-pipelines-configuration's params file
 VERSION = '1.3'  # test/params.yaml
 
@@ -122,7 +123,7 @@ def test_full_run(run):
     assert tasks(trace, 'RUN_STRIPY') == {'CPG1', 'CPG4'}
     assert tasks(trace, 'MAKE_REPORTS') == {'CPG1', 'CPG2', 'CPG4'}  # CPG3 has every report in scope
     assert tasks(trace, 'DATASET_STATE') == {'rdnow', 'perth-neuro'}
-    assert tasks(trace, 'MAKE_INDEX') == {'rdnow', 'perth-neuro'}
+    assert not [r for r in trace if r['name'].startswith('MAKE_INDEX')]  # stripy_index.nf's job
     assert tasks(trace, 'JOINT_CALL') == {'rdnow', 'perth-neuro'}
     assert not [r for r in trace if r['name'].startswith('PARSE_GFF')]
     assert not [r for r in trace if r['name'].startswith('REGISTER')]  # --register false in the test profile
@@ -135,16 +136,12 @@ def test_full_run(run):
         f'rdnow/main-web/stripy/{VERSION}/CPG1__default_with_exclusions.html',
         f'rdnow/main-web/stripy/{VERSION}/CPG1__paediatric.html',
         f'rdnow/main-web/stripy/{VERSION}/CPG2__default_with_exclusions.html',
-        f'rdnow/main-web/stripy/{VERSION}/rdnow_index.html',
-        'rdnow/main-web/stripy/rdnow_index.html',
         'rdnow/main/stripy/joint_call/local-test/joint_call.vcf.gz',
         'rdnow/main/stripy/joint_call/local-test/joint_call.vcf.gz.tbi',
         'perth-neuro/main/stripy/CPG4.stripy.json',
         'perth-neuro/main/stripy/CPG4.stripy.log.txt',
         'perth-neuro/main-web/stripy/CPG4.stripy.html',
         f'perth-neuro/main-web/stripy/{VERSION}/CPG4__neuro_with_research_inclusions.html',
-        f'perth-neuro/main-web/stripy/{VERSION}/perth-neuro_index.html',
-        'perth-neuro/main-web/stripy/perth-neuro_index.html',
         'perth-neuro/main/stripy/joint_call/local-test/joint_call.vcf.gz',
         'perth-neuro/main/stripy/joint_call/local-test/joint_call.vcf.gz.tbi',
     }
@@ -208,3 +205,76 @@ def test_without_params_file_fails(run):
     result, *_ = run(params=False)
     assert result.returncode != 0
     assert 'is required but no value was provided' in result.stdout + result.stderr
+
+
+STATE = {
+    'dataset': 'rdnow',
+    'display_name': 'RDNow (test)',
+    'records': {
+        'CPG1': {
+            'json': 'gs://cpg-rdnow-test/stripy/CPG1.stripy.json',
+            'reports': {
+                'paediatric': {
+                    'uri': 'gs://cpg-rdnow-test-web/stripy/1.3/CPG1__paediatric.html',
+                    'loci_version': '1.3',
+                    'loci': ['AR'],
+                    'flags': {},
+                    'time_of_analysis': '27.02.2026 10:00:00',
+                }
+            },
+        },
+        'CPG2': {'json': 'gs://cpg-rdnow-test/stripy/CPG2.stripy.json', 'reports': {}},
+    },
+    'metadata': {
+        sg: {'external_id': '', 'participant_id': '', 'family_id': '', 'affected': 0} for sg in ['CPG1', 'CPG2']
+    },
+    'joint_call_sgs': None,
+}
+
+
+def run_index(tmp_path: Path, *args: str) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """Run stripy_index.nf in stub mode, with a prepared dataset state standing in for Metamist."""
+    state = tmp_path / 'state.json'
+    state.write_text(json.dumps(STATE))
+    config = tmp_path / 'stub.config'
+    config.write_text(f"process {{ withName: 'DATASET_STATE' {{ ext.stub_state = '{state}' }} }}\n")
+    out = tmp_path / 'results'
+    result = subprocess.run(
+        [
+            'nextflow', 'run', str(INDEX_NF), '-stub', '-profile', 'test',
+            '-c', str(config),
+            '-params-file', str(PARAMS),
+            '--dataset', 'rdnow',
+            '--output_root', str(out),
+            *args,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=os.environ | {'NXF_DISABLE_CHECK_LATEST': 'true'},
+        check=False,
+    )  # fmt: skip
+    return result, out, tmp_path / 'work'
+
+
+def test_index_workflow(tmp_path):
+    result, out, work = run_index(tmp_path, '--accessLevel', 'test')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert published(out) == {
+        f'rdnow/test-web/stripy/{VERSION}/rdnow_index.html',
+        'rdnow/test-web/stripy/rdnow_index.html',
+    }
+    spec = record(work, 'index.record.json')
+    assert spec['type'] == 'dataset_report'
+    assert spec['project'] == 'rdnow-test'
+    assert spec['output'] == str(out / f'rdnow/test-web/stripy/{VERSION}/rdnow_index.html')
+    assert spec['secondary'] == {'latest': str(out / 'rdnow/test-web/stripy/rdnow_index.html')}
+    assert spec['sgs'] == ['CPG1']  # CPG2 has no report in scope, so it isn't on the page
+    assert spec['meta']['report_type'] == 'index'
+    assert spec['meta']['report_subtype'] == 'stripy'
+
+
+def test_index_workflow_refuses_standard(tmp_path):
+    result, *_ = run_index(tmp_path, '--accessLevel', 'standard')
+    assert result.returncode != 0
+    assert 'only runs with --accessLevel full or test' in result.stdout + result.stderr
