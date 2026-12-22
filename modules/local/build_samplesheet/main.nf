@@ -8,7 +8,6 @@ process BUILD_SAMPLESHEET {
     val cohorts
     val sgids
     val scope        // JSON {report type: [datasets]}
-    val ref_fasta    // the reference of a CRAM whose analysis doesn't record one
     val rerun_stripy
     val run_dir      // only read by publishDir (conf/base.config)
 
@@ -26,7 +25,6 @@ process BUILD_SAMPLESHEET {
         --sequencing-type ${sequencing_type} \\
         ${ids} \\
         --scope scope.json \\
-        --ref-fasta ${ref_fasta} \\
         ${rerun_stripy ? '--rerun-stripy' : ''} \\
         --output samplesheet.json
     """

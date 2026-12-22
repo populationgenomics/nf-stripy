@@ -7,7 +7,9 @@ process RUN_STRIPY {
     tag "${meta.id}"
 
     input:
-    tuple val(meta), path(cram), path(crai), path(fasta), path(fai)
+    tuple val(meta), path(cram), path(crai)
+    path fasta               // params.ref_fasta, for every CRAM
+    path fai                 // params.ref_fai, its index
     path custom_bed          // [] for none
     val loci                 // loci for --locus; empty for custom BED loci only
     val analysis_type        // standard | extended

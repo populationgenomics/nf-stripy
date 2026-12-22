@@ -40,6 +40,7 @@ params {
     rerun_stripy: Boolean
 
     ref_fasta: String
+    ref_fai: String
     stripy_analysis_type: String
     subset_svg_flag_threshold: Integer
     custom_bed_only: Boolean
@@ -131,7 +132,6 @@ def parseRow(r) {
         sex: r.sex,
         cram: r.cram,
         crai: r.crai,
-        ref: r.cram_ref,
         previous: r.previous,
         runStripy: r.run_stripy,
         reportsNeeded: r.reports_needed,
@@ -189,7 +189,6 @@ workflow {
         cohorts,
         sgids,
         toJson(params.loci_list_datasets),
-        params.ref_fasta,
         params.rerun_stripy,
         runDir(),
     )
@@ -207,7 +206,9 @@ workflow {
     def custom_bed = params.custom_loci_bed ? file(params.custom_loci_bed) : []
     def builtin_loci = params.custom_bed_only ? [] : params.loci_lists[params.stripy_locus_list]
     RUN_STRIPY(
-        todo.run.map { meta -> [meta, file(meta.cram), file(meta.crai), file(meta.ref), file("${meta.ref}.fai")] },
+        todo.run.map { meta -> [meta, file(meta.cram), file(meta.crai)] },
+        file(params.ref_fasta),
+        file(params.ref_fai),
         custom_bed,
         builtin_loci,
         params.stripy_analysis_type,

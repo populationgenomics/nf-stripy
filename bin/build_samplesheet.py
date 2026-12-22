@@ -18,7 +18,7 @@ Per SG, the latest completed, active 'stripy' analysis is its previous record. W
 and only the in-scope report types the record lacks are made.
 
     build_samplesheet.py --access-level test --sequencing-type genome --cohorts COH1 \\
-        --scope scope.json --ref-fasta gs://.../masked.fasta --output samplesheet.json
+        --scope scope.json --output samplesheet.json
 """
 
 import json
@@ -162,7 +162,7 @@ def in_scope(dataset: str, scope: dict[str, list[str]]) -> list[str]:
     return [report_type for report_type, datasets in scope.items() if dataset in datasets]
 
 
-def row_for(sg: dict, dataset: str, scope: dict[str, list[str]], ref_fasta: str, rerun_stripy: bool) -> dict | None:
+def row_for(sg: dict, dataset: str, scope: dict[str, list[str]], rerun_stripy: bool) -> dict | None:
     """One sample sheet row, or None (with a warning) for an SG without a CRAM."""
     sg_id = sg['id']
     cram = latest_analysis(sg['analyses'], 'cram')
@@ -183,8 +183,6 @@ def row_for(sg: dict, dataset: str, scope: dict[str, list[str]], ref_fasta: str,
         'sex': SEXES.get(participant.get('reportedSex'), ''),
         'cram': cram_path,
         'crai': f'{cram_path}.crai',
-        # recorded by nf-align's registration; older CRAMs were written against ref_fasta
-        'cram_ref': (cram.get('meta') or {}).get('ref_fasta') or ref_fasta,
         'previous': previous,
         'run_stripy': run_stripy,
         'reports_needed': [report_type for report_type in report_types if report_type not in have],
@@ -196,7 +194,6 @@ def build_rows(
     access_level: str,
     sequencing_type: str,
     scope: dict[str, list[str]],
-    ref_fasta: str,
     rerun_stripy: bool,
 ) -> list[dict]:
     """A row per in-scope SG, each SG once. Reports every bad SG at once."""
@@ -216,7 +213,7 @@ def build_rows(
                 f'{sg["id"]}: skipping {sg["technology"]} {sg["type"]}, this run is short-read {sequencing_type}',
             )
             continue
-        if row := row_for(sg, project.removesuffix('-test'), scope, ref_fasta, rerun_stripy):
+        if row := row_for(sg, project.removesuffix('-test'), scope, rerun_stripy):
             rows.append(row)
     if errors:
         raise SamplesheetError('\n'.join(errors))
@@ -231,7 +228,7 @@ def main(args: Namespace) -> None:
         sgs = fetch_cohort_sgs(sorted(set(args.cohorts)))
     else:
         sgs = fetch_sgs(sorted(set(args.sgids)), args.sequencing_type)
-    rows = build_rows(sgs, args.access_level, args.sequencing_type, scope, args.ref_fasta, args.rerun_stripy)
+    rows = build_rows(sgs, args.access_level, args.sequencing_type, scope, args.rerun_stripy)
     Path(args.output).write_text(json.dumps(rows, indent=2))
     n_run = sum(row['run_stripy'] for row in rows)
     n_reports = sum(bool(row['reports_needed']) and not row['run_stripy'] for row in rows)
@@ -250,7 +247,6 @@ if __name__ == '__main__':
     inputs.add_argument('--cohorts', nargs='+', help='Metamist cohort IDs')
     inputs.add_argument('--sgids', nargs='+', help='Metamist sequencing group IDs, queried directly')
     parser.add_argument('--scope', required=True, help='JSON {report type: [datasets]} (params.loci_list_datasets)')
-    parser.add_argument('--ref-fasta', required=True, help="the reference of a CRAM whose analysis doesn't record one")
     parser.add_argument('--rerun-stripy', action='store_true', help='run STRipy even for SGs with a stripy record')
     parser.add_argument('--output', required=True, help='Sample sheet JSON to write')
     main(parser.parse_args())

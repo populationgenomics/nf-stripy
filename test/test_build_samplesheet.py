@@ -4,11 +4,9 @@ import pytest
 from build_samplesheet import SamplesheetError, build_rows
 from conftest import PROJECT, SCOPE, cram, sg, stripy
 
-REF = 'gs://refs/masked.fasta'
-
 
 def rows(sgs, access_level='standard', rerun=False):
-    return {row['sg_id']: row for row in build_rows(sgs, access_level, 'genome', SCOPE, REF, rerun)}
+    return {row['sg_id']: row for row in build_rows(sgs, access_level, 'genome', SCOPE, rerun)}
 
 
 def test_new_sg_runs_stripy_and_needs_every_report_in_scope():
@@ -18,16 +16,14 @@ def test_new_sg_runs_stripy_and_needs_every_report_in_scope():
     assert row['previous'] is None
     assert row['dataset'] == PROJECT
     assert row['crai'] == 'gs://cpg-ds-main/cram/CPG1.cram.crai'
-    assert row['cram_ref'] == REF
     assert row['sex'] == 'male'
     assert row['external_id'] == 'EXT-CPG1'
 
 
-def test_latest_cram_and_its_recorded_reference():
-    analyses = [cram(1, 'gs://old.cram'), cram(5, 'gs://new.cram', ref_fasta='gs://refs/unmasked.fasta')]
-    row = rows([sg('CPG1', analyses)])['CPG1']
+def test_latest_cram():
+    row = rows([sg('CPG1', [cram(1, 'gs://old.cram'), cram(5, 'gs://new.cram')])])['CPG1']
     assert row['cram'] == 'gs://new.cram'
-    assert row['cram_ref'] == 'gs://refs/unmasked.fasta'
+    assert 'cram_ref' not in row
 
 
 def test_existing_record_reuses_json_and_needs_only_missing_reports():
