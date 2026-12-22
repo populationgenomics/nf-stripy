@@ -1,0 +1,60 @@
+/*
+ * STRipy over one SG's CRAM, as cpg-flow-stripy's run_stripy_pipeline: the image's config.json patched with jq (meta.stripyConfig),
+ * the CRAM linked as <sg>__<external id>.cram beside both index names. Google Batch stages gs:// inputs over
+ * gcsfuse, so STRipy reads only the regions it needs, never the whole CRAM.
+ */
+process RUN_STRIPY {
+    tag "${meta.id}"
+
+    input:
+    tuple val(meta), path(cram), path(crai), path(fasta), path(fai)
+    path custom_bed          // [] for none
+    val loci                 // loci for --locus; empty for custom BED loci only
+    val analysis_type        // standard | extended
+
+    output:
+    tuple val(meta), path("${meta.id}.stripy.json"), path("${meta.id}.stripy.log.txt"), emit: json
+    path "${meta.id}.stripy.html", emit: html
+
+    script:
+    def name = "${meta.id}__${meta.externalId.replaceAll(/[^A-Za-z0-9._-]/, '_')}"
+    def sex = meta.sex ? "--sex ${meta.sex}" : ''
+    def custom = custom_bed ? "--custom ${custom_bed}" : ''
+    def locus = loci ? "--locus ${loci.join(',')}" : ''
+    """
+    stripy_dir=/usr/local/bin/stripy-pipeline
+    jq --argjson p ${shellQuote(meta.stripyConfig)} '. * \$p' \$stripy_dir/config.json > config.json
+    cat config.json
+
+    ln -s ${cram} ${name}.cram
+    ln -s ${crai} ${name}.crai
+    ln -s ${crai} ${name}.cram.crai
+
+    mkdir out
+    python3 \$stripy_dir/stri.py \\
+        --genome hg38 \\
+        --reference ${fasta} \\
+        ${sex} \\
+        --output out/ \\
+        --input ${name}.cram \\
+        --logflags ${meta.id}.stripy.log.txt \\
+        --config config.json \\
+        --analysis ${analysis_type} ${custom} ${locus}
+
+    # cpg-flow wrote an empty JSON when STRipy made none; failing keeps an empty one from being registered
+    mv out/${name}.cram.json ${meta.id}.stripy.json
+    mv out/${name}.cram.html ${meta.id}.stripy.html
+    touch ${meta.id}.stripy.log.txt
+    """
+
+    stub:
+    """
+    echo '{}' > ${meta.id}.stripy.json
+    touch ${meta.id}.stripy.html ${meta.id}.stripy.log.txt
+    """
+}
+
+// a value as one single-quoted shell word
+def shellQuote(value) {
+    "'" + value.toString().replace("'", "'\\''") + "'"
+}
