@@ -31,6 +31,7 @@ process RUN_STRIPY {
     ln -s ${crai} ${name}.cram.crai
 
     mkdir out
+    rc=0
     python3 \$stripy_dir/stri.py \\
         --genome hg38 \\
         --reference ${fasta} \\
@@ -39,7 +40,18 @@ process RUN_STRIPY {
         --input ${name}.cram \\
         --logflags ${meta.id}.stripy.log.txt \\
         --config config.json \\
-        --analysis ${analysis_type} ${custom} ${locus}
+        --analysis ${analysis_type} ${custom} ${locus} || rc=\$?
+
+    # stri.py exits 1 when the kernel kills one of its tools (ExpansionHunter, REViewer) for memory, which would
+    # hide the OOM from the retry rule; report any OOM kill in this container as 137 so it retries on a bigger VM
+    if [ \$rc -ne 0 ]; then
+        oom=\$(awk '\$1 == "oom_kill" {print \$2}' /sys/fs/cgroup/memory.events 2>/dev/null || true)
+        if [ "\${oom:-0}" -gt 0 ]; then
+            echo "STRipy failed (exit \$rc) after \$oom OOM kill(s); exiting 137 to retry with more memory" >&2
+            exit 137
+        fi
+        exit \$rc
+    fi
 
     # cpg-flow wrote an empty JSON when STRipy made none; failing keeps an empty one from being registered
     mv out/${name}.cram.json ${meta.id}.stripy.json
