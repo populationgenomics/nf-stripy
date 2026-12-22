@@ -1,0 +1,210 @@
+"""Offline `nextflow run -stub` checks of main.nf's wiring: who runs STRipy, who gets which reports, published paths
+per dataset, record specs (from the real stripy_record.py), the dataset-wide index and joint call, and the joint
+call skip rule. Placeholder files stand in for data; skipped when nextflow isn't on PATH."""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which('nextflow') is None, reason='nextflow not installed')
+
+MAIN_NF = Path(__file__).parents[1] / 'main.nf'
+PARAMS = Path(__file__).parent / 'params.yaml'  # stands in for production-pipelines-configuration's params file
+VERSION = '1.3'  # test/params.yaml
+
+
+def row(sg_id: str, dataset: str, data: Path, run: bool, needed: list[str], previous: dict | None = None) -> dict:
+    return {
+        'sg_id': sg_id,
+        'dataset': dataset,
+        'project': dataset,
+        'external_id': f'EXT {sg_id}',
+        'sex': 'female',
+        'cram': str(data / 'x.cram'),
+        'crai': str(data / 'x.cram.crai'),
+        'cram_ref': str(data / 'ref.fa'),
+        'previous': previous,
+        'run_stripy': run,
+        'reports_needed': needed,
+    }
+
+
+@pytest.fixture
+def run(tmp_path):
+    """
+    Run main.nf in stub mode over a prepared sheet: CPG1 new and CPG2 needing one more report (rdnow), CPG3 up to
+    date (rdnow), CPG4 new (perth-neuro). Returns a runner giving (result, output root, trace rows, work dir).
+    """
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in ['x.cram', 'x.cram.crai', 'ref.fa', 'ref.fa.fai', 'gff3.gz']:
+        (data / name).touch()
+    (data / 'CPG2.stripy.json').write_text('{}')
+    previous = {
+        'id': 9,
+        'json': str(data / 'CPG2.stripy.json'),
+        'html': 'gs://cpg-rdnow-main-web/stripy/CPG2.stripy.html',
+        'reports': {'paediatric': 'gs://cpg-rdnow-main-web/stripy/1.2/CPG2__paediatric.html'},
+        'meta': {'reports': {'paediatric': {'loci_version': '1.2', 'loci': ['AR'], 'flags': {}}}},
+    }
+    sheet = [
+        row('CPG1', 'rdnow', data, True, ['default_with_exclusions', 'paediatric']),
+        row('CPG2', 'rdnow', data, False, ['default_with_exclusions'], previous),
+        row('CPG3', 'rdnow', data, False, [], previous),
+        row('CPG4', 'perth-neuro', data, True, ['neuro_with_research_inclusions']),
+    ]
+    (tmp_path / 'sheet.json').write_text(json.dumps(sheet))
+
+    def _run(*args: str, joint_call_sgs: list[str] | None = None, gene_map_exists: bool = True, params: bool = True):
+        config = (
+            f"process {{ withName: 'BUILD_SAMPLESHEET' {{ ext.stub_samplesheet = '{tmp_path / 'sheet.json'}' }} }}\n"
+        )
+        if joint_call_sgs is not None:
+            sgs = json.dumps(joint_call_sgs)
+            config += f"process {{ withName: 'DATASET_STATE' {{ ext.stub_joint_call_sgs = {sgs} }} }}\n"
+        (tmp_path / 'stub.config').write_text(config)
+        gene_map = data / 'gene_map.json'
+        if gene_map_exists:
+            gene_map.write_text('{}')
+        out = tmp_path / 'results'
+        trace = tmp_path / 'trace.txt'
+        trace.unlink(missing_ok=True)
+        result = subprocess.run(
+            [
+                'nextflow', 'run', str(MAIN_NF), '-stub', '-profile', 'test',
+                '-c', str(tmp_path / 'stub.config'),
+                *(['-params-file', str(PARAMS)] if params else []),
+                '-with-trace', str(trace),
+                '--cohorts', 'COH1',
+                '--output_root', str(out),
+                '--gene_map', str(gene_map),
+                '--ensembl_gff3', str(data / 'gff3.gz'),
+                *args,
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            env=os.environ | {'NXF_DISABLE_CHECK_LATEST': 'true'},
+            check=False,
+        )  # fmt: skip
+        rows = []
+        if trace.exists():
+            lines = trace.read_text().splitlines()
+            header = lines[0].split('\t')
+            rows = [dict(zip(header, line.split('\t'), strict=True)) for line in lines[1:]]
+        return result, out, rows, tmp_path / 'work'
+
+    return _run
+
+
+def tasks(trace: list[dict], process: str) -> set[str]:
+    """The tags of a process's tasks, e.g. RUN_STRIPY (CPG1) -> CPG1."""
+    return {r['name'].split(' (')[1].rstrip(')') for r in trace if r['name'].startswith(f'{process} (')}
+
+
+def published(root: Path) -> set[str]:
+    return {str(path.relative_to(root)) for path in root.rglob('*') if path.is_file()}
+
+
+def record(work: Path, name: str) -> dict:
+    [path] = work.glob(f'*/*/{name}')
+    return json.loads(path.read_text())
+
+
+def test_full_run(run):
+    result, out, trace, work = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    assert tasks(trace, 'RUN_STRIPY') == {'CPG1', 'CPG4'}
+    assert tasks(trace, 'MAKE_REPORTS') == {'CPG1', 'CPG2', 'CPG4'}  # CPG3 has every report in scope
+    assert tasks(trace, 'DATASET_STATE') == {'rdnow', 'perth-neuro'}
+    assert tasks(trace, 'MAKE_INDEX') == {'rdnow', 'perth-neuro'}
+    assert tasks(trace, 'JOINT_CALL') == {'rdnow', 'perth-neuro'}
+    assert not [r for r in trace if r['name'].startswith('PARSE_GFF')]
+    assert not [r for r in trace if r['name'].startswith('REGISTER')]  # --register false in the test profile
+
+    assert published(out) == {
+        'ds/main/stripy/runs/local-test/samplesheet.json',
+        'rdnow/main/stripy/CPG1.stripy.json',
+        'rdnow/main/stripy/CPG1.stripy.log.txt',
+        'rdnow/main-web/stripy/CPG1.stripy.html',
+        f'rdnow/main-web/stripy/{VERSION}/CPG1__default_with_exclusions.html',
+        f'rdnow/main-web/stripy/{VERSION}/CPG1__paediatric.html',
+        f'rdnow/main-web/stripy/{VERSION}/CPG2__default_with_exclusions.html',
+        f'rdnow/main-web/stripy/{VERSION}/rdnow_index.html',
+        'rdnow/main-web/stripy/rdnow_index.html',
+        'rdnow/main/stripy/joint_call/local-test/joint_call.vcf.gz',
+        'rdnow/main/stripy/joint_call/local-test/joint_call.vcf.gz.tbi',
+        'perth-neuro/main/stripy/CPG4.stripy.json',
+        'perth-neuro/main/stripy/CPG4.stripy.log.txt',
+        'perth-neuro/main-web/stripy/CPG4.stripy.html',
+        f'perth-neuro/main-web/stripy/{VERSION}/CPG4__neuro_with_research_inclusions.html',
+        f'perth-neuro/main-web/stripy/{VERSION}/perth-neuro_index.html',
+        'perth-neuro/main-web/stripy/perth-neuro_index.html',
+        'perth-neuro/main/stripy/joint_call/local-test/joint_call.vcf.gz',
+        'perth-neuro/main/stripy/joint_call/local-test/joint_call.vcf.gz.tbi',
+    }
+
+    # a new SG's record points at what this run published
+    new = record(work, 'CPG1.record.json')
+    assert new['output'] == str(out / 'rdnow/main/stripy/CPG1.stripy.json')
+    assert set(new['secondary']) == {'html', 'report_default_with_exclusions', 'report_paediatric'}
+    assert new['meta']['json']['ar-guid'] == 'local-test'
+
+    # a reused JSON keeps its record's files, and adds the new report
+    reused = record(work, 'CPG2.record.json')
+    assert reused['output'].endswith('data/CPG2.stripy.json')
+    assert reused['secondary'] == {
+        'html': 'gs://cpg-rdnow-main-web/stripy/CPG2.stripy.html',
+        'report_paediatric': 'gs://cpg-rdnow-main-web/stripy/1.2/CPG2__paediatric.html',
+        'report_default_with_exclusions': str(
+            out / f'rdnow/main-web/stripy/{VERSION}/CPG2__default_with_exclusions.html'
+        ),
+    }
+    assert reused['meta']['reports']['paediatric']['loci_version'] == '1.2'
+    assert 'json' not in reused['meta']  # its origin isn't known, and this run didn't make it
+
+    # each dataset's joint call links every SG in the dataset with a stripy record
+    joint_calls = [json.loads(path.read_text()) for path in work.glob('*/*/joint_call.record.json')]
+    assert {spec['meta']['dataset']: spec['sgs'] for spec in joint_calls} == {
+        'rdnow': ['CPG1', 'CPG2'],
+        'perth-neuro': ['CPG4'],
+    }
+    for spec in joint_calls:
+        assert spec['type'] == 'vcf'
+        assert spec['meta']['vcf_type'] == 'joint_call'
+        assert spec['meta']['vcf_subtype'] == 'stripy'
+        assert 'stage' not in spec['meta']
+        assert spec['secondary'] == {'index': f'{spec["output"]}.tbi'}
+
+
+def test_joint_call_skipped_when_sgs_unchanged(run):
+    result, _out, trace, _work = run(joint_call_sgs=['CPG2', 'CPG1'])
+    assert result.returncode == 0, result.stdout + result.stderr
+    # rdnow's last joint call covers CPG1 and CPG2 already; perth-neuro's (the same stub list) doesn't cover CPG4
+    assert tasks(trace, 'JOINT_CALL') == {'perth-neuro'}
+    assert 'rdnow: joint call skipped' in result.stdout + (Path(_work).parent / '.nextflow.log').read_text()
+
+
+def test_gene_map_built_when_missing(run, tmp_path):
+    result, _out, trace, _work = run(gene_map_exists=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [r['name'] for r in trace if r['name'].startswith('PARSE_GFF')] == ['PARSE_GFF']
+    assert (tmp_path / 'data' / 'gene_map.json').exists()
+
+
+def test_cohorts_and_sgids_together_fail(run):
+    result, *_ = run('--sgids', 'CPG1')
+    assert result.returncode != 0
+    assert 'Provide exactly one of --cohorts or --sgids' in result.stdout + result.stderr
+
+
+def test_without_params_file_fails(run):
+    """The loci lists and STRipy settings have no defaults in nf-stripy: they come from the params file."""
+    result, *_ = run(params=False)
+    assert result.returncode != 0
+    assert 'is required but no value was provided' in result.stdout + result.stderr
