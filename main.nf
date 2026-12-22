@@ -56,8 +56,7 @@ params {
     gene_map: String
     ensembl_gff3: String
 
-    stripy_container: String
-    cpg_container: String
+    container: String
 }
 
 // per-run records, in the analysis dataset: the sample sheet

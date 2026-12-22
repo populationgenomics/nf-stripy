@@ -69,9 +69,9 @@ It indexes the run's dataset; `index_datasets: [ds1, ds2]` indexes others.
 
 ## Images
 
-- `RUN_STRIPY`: `images/stripy:v2.5_91a4ad-1`, as cpg-flow-stripy.
-- Everything else: `params.cpg_container`, built from this repo's `Dockerfile` (nf_base plus jinja2, loguru, pysam
-  and tabix).
+Every task runs in `stripy-nf` (`params.container`), defined in the images repo at `images/stripy-nf/Dockerfile`:
+STRipy with ExpansionHunter, REViewer, samtools and bwa, plus jq, tabix, and the scripts' packages (metamist,
+cpg-utils, jinja2, loguru, pysam).
 
 ## Development
 

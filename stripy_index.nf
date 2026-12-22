@@ -45,7 +45,7 @@ params {
     loci_list_datasets: Map
     loci_lists: Map
 
-    cpg_container: String
+    container: String
 
 }
 
