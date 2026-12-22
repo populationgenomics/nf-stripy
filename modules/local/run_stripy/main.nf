@@ -32,7 +32,8 @@ process RUN_STRIPY {
 
     mkdir out
     rc=0
-    python3 \$stripy_dir/stri.py \\
+    # -u: unbuffered, so a killed STRipy's log shows how far it really got
+    python3 -u \$stripy_dir/stri.py \\
         --genome hg38 \\
         --reference ${fasta} \\
         ${sex} \\
@@ -44,6 +45,8 @@ process RUN_STRIPY {
 
     # stri.py exits 1 when the kernel kills one of its tools (ExpansionHunter, REViewer) for memory, which would
     # hide the OOM from the retry rule; report any OOM kill in this container as 137 so it retries on a bigger VM
+    # peak memory and OOM count, for sizing the machine
+    echo "STRipy exit \$rc; memory.peak \$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unknown) bytes; \$(grep oom /sys/fs/cgroup/memory.events 2>/dev/null | tr '\\n' ' ')" >&2
     if [ \$rc -ne 0 ]; then
         oom=\$(awk '\$1 == "oom_kill" {print \$2}' /sys/fs/cgroup/memory.events 2>/dev/null || true)
         if [ "\${oom:-0}" -gt 0 ]; then
