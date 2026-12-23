@@ -9,7 +9,11 @@ license = { file = 'LICENSE' }
 dependencies = ['metamist>=7.13.0', 'jinja2', 'loguru', 'pysam']
 
 [dependency-groups]
-dev = ['pytest', 'ruff']
+dev = [
+    "playwright>=1.66.1",
+    'pytest',
+    'ruff',
+]
 
 [tool.uv]
 # not an installable package: Nextflow puts bin/ on PATH

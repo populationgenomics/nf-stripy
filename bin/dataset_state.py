@@ -60,7 +60,7 @@ query StripyDatasetState($project: String!, $sequencingType: String!) {
 
 
 def record_from_analysis(analysis: dict) -> dict:
-    """A Metamist stripy analysis -> {json, reports: {type: {uri, **report meta}}}."""
+    """A Metamist stripy analysis -> {json, reports: {type: {uri, **report meta}}, alleles: {locus: [repeats]}}."""
     outputs = analysis.get('outputs') or {}
     secondary = outputs.get('secondary_files') or {}
     report_meta = (analysis.get('meta') or {}).get('reports') or {}
@@ -69,7 +69,8 @@ def record_from_analysis(analysis: dict) -> dict:
         report_type = key.removeprefix(REPORT_PREFIX)
         if key.startswith(REPORT_PREFIX) and (value or {}).get('path') and report_type in report_meta:
             reports[report_type] = {'uri': value['path']} | report_meta[report_type]
-    return {'json': outputs.get('path'), 'reports': reports}
+    alleles = (analysis.get('meta') or {}).get('alleles') or {}
+    return {'json': outputs.get('path'), 'reports': reports, 'alleles': alleles}
 
 
 def record_from_spec(spec: dict) -> dict:
@@ -80,7 +81,7 @@ def record_from_spec(spec: dict) -> dict:
         for key, uri in spec['secondary'].items()
         if key.startswith(REPORT_PREFIX) and key.removeprefix(REPORT_PREFIX) in report_meta
     }
-    return {'json': spec['output'], 'reports': reports}
+    return {'json': spec['output'], 'reports': reports, 'alleles': spec['meta'].get('alleles') or {}}
 
 
 def participant_metadata(sg: dict) -> dict:

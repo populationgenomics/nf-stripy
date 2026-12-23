@@ -2,6 +2,8 @@
 records from Metamist and from this run."""
 
 import json
+import subprocess
+import sys
 from argparse import Namespace
 from pathlib import Path
 
@@ -9,7 +11,7 @@ import make_stripy_reports
 import pytest
 from conftest import LOCI_LISTS, PROJECT, locus, stripy, stripy_json
 from dataset_state import build_state, latest_joint_call_sgs, record_from_analysis, record_from_spec
-from stripy_record import build_record, outlier_meta
+from stripy_record import allele_meta, build_record, outlier_meta
 
 TEMPLATE = str(Path(__file__).parents[1] / 'assets' / 'templates' / 'results_template.html')
 
@@ -32,6 +34,7 @@ def record_args(tmp_path: Path, **overrides: object) -> Namespace:
         'ar_guid': 'run2',
         'json': 'gs://a/stripy/CPG1.stripy.json',
         'html': 'gs://w/stripy/CPG1.stripy.html',
+        'stripy_json': '',
         'stripy_log': '',
         'previous': '',
         'report': [],
@@ -153,7 +156,7 @@ def test_metamist_and_spec_records_read_the_same():
         'secondary': {'html': 'gs://h', 'report_kidney': 'gs://k'},
         'meta': {'reports': {'kidney': REPORT_META}},
     }
-    expected = {'json': 'gs://j.json', 'reports': {'kidney': {'uri': 'gs://k'} | REPORT_META}}
+    expected = {'json': 'gs://j.json', 'reports': {'kidney': {'uri': 'gs://k'} | REPORT_META}, 'alleles': {}}
     # a report without meta (made before nf-stripy) can't be measured against its list, so it's left out
     assert record_from_analysis(analysis) == expected
     assert record_from_spec(spec) == expected
@@ -206,3 +209,79 @@ def test_latest_joint_call_ignores_other_vcfs():
         state_sg('CPG2', [vcf(10, vcf_type='joint_call', vcf_subtype='other')]),
     ]
     assert latest_joint_call_sgs(sgs, 'genome') is None
+
+
+def test_allele_meta_keeps_passing_loci_with_numeric_repeats(tmp_path):
+    path = tmp_path / 'CPG1.stripy.json'
+    path.write_text(
+        json.dumps(
+            {
+                'GenotypingResults': [
+                    {'AR': {'Filter': 'PASS', 'Alleles': [{'Repeats': 21}, {'Repeats': 24}]}},
+                    {'FMR1': {'Filter': 'PASS', 'Alleles': [{'Repeats': 30}]}},  # male X: one allele
+                    {'HTT': {'Filter': 'LowNumberReads (<10)', 'Alleles': [{'Repeats': 17}, {'Repeats': 19}]}},
+                    {'ATXN1': {'Filter': 'PASS'}},  # no alleles called
+                    {'DMPK': {'Filter': 'PASS', 'Alleles': [{'Repeats': 'NA'}, {'Repeats': True}]}},
+                ]
+            }
+        )
+    )
+    assert allele_meta(str(path)) == {'AR': [21, 24], 'FMR1': [30]}
+
+
+def test_record_cli_adds_alleles_from_the_json(tmp_path):
+    """stripy_record.py adds alleles meta from --stripy-json, new or reused; without it, none."""
+    data = tmp_path / 'CPG1.stripy.json'
+    data.write_text(json.dumps({'GenotypingResults': [{'AR': {'Filter': 'PASS', 'Alleles': [{'Repeats': 21}]}}]}))
+    (tmp_path / 'lists.json').write_text(json.dumps(LOCI_LISTS))
+    flags = touch_log(tmp_path)
+    base = [
+        sys.executable, str(Path(__file__).parents[1] / 'bin' / 'stripy_record.py'),
+        '--sg-id', 'CPG1', '--dataset', PROJECT, '--project', PROJECT, '--sequencing-type', 'genome',
+        '--ar-guid', 'run2', '--json', 'gs://a/CPG1.stripy.json', '--html', 'gs://w/CPG1.stripy.html',
+        '--stripy-log', str(flags), '--report-log', str(tmp_path / 'reports.log'),
+        '--loci-lists', str(tmp_path / 'lists.json'), '--loci-version', '1.3',
+    ]  # fmt: skip
+    subprocess.run([*base, '--stripy-json', str(data), '--output', 'with.json'], cwd=tmp_path, check=True)
+    subprocess.run([*base, '--output', 'without.json'], cwd=tmp_path, check=True)
+    assert json.loads((tmp_path / 'with.json').read_text())['meta']['alleles'] == {'AR': [21]}
+    assert 'alleles' not in json.loads((tmp_path / 'without.json').read_text())['meta']
+
+
+def touch_log(tmp_path):
+    log = tmp_path / 'flags.log'
+    log.write_text('')
+    return log
+
+
+def test_dataset_state_reads_alleles_from_metamist_and_specs():
+    analysis = {'outputs': {'path': 'gs://j.json', 'secondary_files': {}}, 'meta': {'alleles': {'AR': [21, 24]}}}
+    assert record_from_analysis(analysis)['alleles'] == {'AR': [21, 24]}
+    assert record_from_analysis({'outputs': {'path': 'gs://j.json'}, 'meta': {}})['alleles'] == {}
+    spec = {'output': 'gs://j.json', 'secondary': {}, 'meta': {'alleles': {'AR': [20]}}}
+    assert record_from_spec(spec)['alleles'] == {'AR': [20]}
+
+
+def test_report_embeds_population_for_its_loci_only(tmp_path, sample_json):
+    population = Path(__file__).parents[1] / 'assets' / 'stripy_population.json'
+    chart = Path(__file__).parents[1] / 'assets' / 'templates' / 'population_chart.js'
+    out = tmp_path / 'r.html'
+    make_stripy_reports.main(
+        sample_json, str(out), 'EXT1', 'paediatric', ['AR', 'FMR1', 'NOT_A_LOCUS'], 1,
+        logfile=str(tmp_path / 'reports.log'), template=TEMPLATE, population=str(population), chart_js=str(chart),
+    )  # fmt: skip
+    page = out.read_text()
+    assert '/*PopulationDataJSON*/' not in page
+    assert '/*PopulationChartJS*/' not in page
+    assert 'StripyCharts' in page
+    embedded = page.split('<script type="application/json" id="stripy-population-data">')[1].split('</script>')[0]
+    assert sorted(json.loads(embedded)['loci']) == ['AR', 'FMR1']
+
+
+def test_report_without_population_keeps_placeholders_inert(tmp_path, sample_json):
+    out = tmp_path / 'r.html'
+    make_stripy_reports.main(
+        sample_json, str(out), 'EXT1', 'paediatric', ['AR'], 1, logfile=str(tmp_path / 'reports.log'), template=TEMPLATE
+    )
+    page = out.read_text()
+    assert '<script type="application/json" id="stripy-population-data">/*PopulationDataJSON*/</script>' in page

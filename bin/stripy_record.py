@@ -8,6 +8,8 @@ Metamist and for DATASET_STATE to read. Run by MAKE_REPORTS after the SG's repor
 - with a new JSON (--stripy-log given), outlier meta comes from STRipy's flag log, and earlier reports are dropped:
   they were made from the old JSON, and this run remakes every report type in scope
 - with a reused JSON, the JSON, raw HTML, outlier meta and reports are carried forward from the previous record
+- alleles: each locus's allele repeat counts from the JSON (new or reused), for the index page's dataset
+  distribution. Only loci that passed STRipy's filters
 - each new report's meta comes from its make_stripy_reports.py log line: the loci it shows (its list minus the
   loci missing from the JSON), the colour flagged per locus, and STRipy's TimeOfAnalysis
 
@@ -64,6 +66,21 @@ def parse_report_log(report_log: str) -> dict[str, dict]:
             'time_of_analysis': fields[3],
         }
     return parsed
+
+
+def allele_meta(stripy_json: str) -> dict[str, list[int]]:
+    """Each locus's allele repeat counts, from a STRipy JSON: only loci that passed STRipy's filters."""
+    data = json.loads(Path(stripy_json).read_text())
+    alleles: dict[str, list[int]] = {}
+    for result in data.get('GenotypingResults') or []:
+        for locus, details in result.items():
+            if details.get('Filter') != 'PASS':
+                continue
+            repeats = [a.get('Repeats') for a in details.get('Alleles') or []]
+            repeats = [r for r in repeats if isinstance(r, int) and not isinstance(r, bool)]
+            if repeats:
+                alleles[locus] = repeats
+    return alleles
 
 
 def report_meta(loci_list: list[str], logged: dict, loci_version: str, ar_guid: str, today: str) -> dict:
@@ -130,6 +147,8 @@ def build_record(args: Namespace, today: str) -> dict:
 
 def main(args: Namespace) -> None:
     record = build_record(args, date.today().isoformat())
+    if args.stripy_json:
+        record['meta']['alleles'] = allele_meta(args.stripy_json)
     Path(args.output).write_text(json.dumps(record, indent=2))
 
 
@@ -142,6 +161,7 @@ if __name__ == '__main__':
     parser.add_argument('--ar-guid', required=True)
     parser.add_argument('--json', required=True, help='published URI of a new STRipy JSON')
     parser.add_argument('--html', required=True, help='published URI of a new raw STRipy HTML')
+    parser.add_argument('--stripy-json', default='', help='the STRipy JSON (new or reused), for allele meta')
     parser.add_argument('--stripy-log', default='', help="STRipy's flag log, given only when the JSON is new")
     parser.add_argument('--previous', default='', help='JSON file holding the previous record, if any')
     parser.add_argument('--report', nargs='*', help='report_type=published URI, per report made in this task')

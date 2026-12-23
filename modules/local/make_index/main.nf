@@ -8,7 +8,8 @@ process MAKE_INDEX {
 
     input:
     tuple val(meta), path(state)
-    path templates, stageAs: 'templates/*'
+    path templates, stageAs: 'templates/*'  // index.html.jinja and population_chart.js
+    path population           // assets/stripy_population.json, overlaid on the dataset distribution
     val sequencing_type
     val loci_version
     val ar_guid
@@ -38,7 +39,9 @@ process MAKE_INDEX {
         --dataset "\$(cat title.txt)" \\
         --output ${meta.dataset}_index.html \\
         --logfile reports.log \\
-        --templates templates
+        --templates templates \\
+        --distribution distribution.json \\
+        --population ${population}
     """
 
     stub:

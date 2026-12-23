@@ -68,7 +68,8 @@ workflow {
 
     MAKE_INDEX(
         states.map { ds, state -> [indexMeta(ds), state] },
-        files("${projectDir}/assets/templates/*.jinja", checkIfExists: true),
+        files("${projectDir}/assets/templates/{index.html.jinja,population_chart.js}", checkIfExists: true),
+        file("${projectDir}/assets/stripy_population.json", checkIfExists: true),
         params.sequencing_type,
         params.loci_version,
         params.arGuid,

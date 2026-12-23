@@ -596,5 +596,72 @@
 	data = /*SampleResultsJSON*/
 </script>
 
+<!-- nf-stripy: population distribution per locus, from STRipy's catalog (assets/stripy_population.json) -->
+<style type="text/css">
+	.population-distribution {border-top: 1px solid #eee; margin-top: 10px; padding-top: 8px}
+	.population-distribution select {display: inline-block; width: auto; height: auto; padding: 0 4px; font-size: 0.8rem}
+</style>
+<script type="application/json" id="stripy-population-data">/*PopulationDataJSON*/</script>
+<script type="text/javascript">
+/*PopulationChartJS*/
+</script>
+<script type="text/javascript">
+	// registered after STRipy's own ready handler, so the locus cards exist by now
+	$(function () {
+		var population = null
+		try {
+			population = JSON.parse(document.getElementById('stripy-population-data').textContent)
+		} catch (e) {
+			return
+		}
+		if (!population || !population.loci || typeof StripyCharts === 'undefined') return
+
+		var order = ['All', 'AFR', 'AMR', 'EAS', 'EUR', 'SAS']
+		var names = {All: 'All populations', AFR: 'African', AMR: 'American', EAS: 'East Asian', EUR: 'European', SAS: 'South Asian'}
+
+		data.GenotypingResults.forEach(function (result, i) {
+			var locusID = Object.keys(result)[0]
+			var locus = result[locusID]
+			var entry = population.loci[locusID]
+			var card = document.getElementById('collapse_' + locus.TargetedLocus.LocusID + '_' + i)
+			if (!entry || !card || !locus.Alleles || !locus.Alleles.length) return
+
+			var alleles = locus.Alleles.filter(function (a) { return isFinite(a.Repeats) })
+			var markers = alleles.map(function (a, n) { return {repeats: a.Repeats, label: 'Allele ' + (n + 1)} })
+			if (markers.length == 2 && markers[0].repeats == markers[1].repeats) markers = [{repeats: markers[0].repeats, label: 'Alleles 1+2'}]
+			var zscores = alleles.map(function (a) { return a.PopulationZscore }).join('/')
+			var pops = order.filter(function (p) { return entry.populations[p] })
+
+			var section = document.createElement('div')
+			section.className = 'population-distribution mx-2 pl-2'
+			section.setAttribute('data-locus', locusID)
+			section.innerHTML =
+				'<div class="mb-1"><strong>Population distribution</strong> ' +
+				'<select class="population-select ml-2">' +
+				pops.map(function (p) { return '<option value="' + p + '">' + names[p] + '</option>' }).join('') +
+				'</select> <small class="text-muted ml-2 population-caption"></small></div>' +
+				'<div class="population-chart-container"></div>' +
+				'<div class="population-legend">' + StripyCharts.populationChartLegend({barLabel: 'Population alleles', markerLabel: 'This sample'}) + '</div>'
+			// between the read metadata and the ExpansionHunter/REViewer read image, which can be long
+			var svgRow = card.querySelector('.locusSVG')
+			if (svgRow && svgRow.parentElement) card.insertBefore(section, svgRow.parentElement)
+			else card.appendChild(section)
+
+			function draw() {
+				var pop = section.querySelector('.population-select').value
+				var bars = StripyCharts.pointsFromCatalog(entry.populations[pop])
+				var n = bars.reduce(function (s, p) { return s + p.count }, 0)
+				section.querySelector('.population-chart-container').innerHTML = StripyCharts.populationChartSVG({
+					bars: bars, markers: markers, diseases: entry.diseases, barLabel: names[pop],
+				})
+				section.querySelector('.population-caption').textContent =
+					n + ' alleles in ' + names[pop] + ' (STRipy catalog); population Z-score ' + zscores
+			}
+			section.querySelector('.population-select').addEventListener('change', draw)
+			draw()
+		})
+	})
+</script>
+
 </body>
 </html>

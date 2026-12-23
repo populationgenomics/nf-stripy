@@ -219,7 +219,8 @@ workflow {
     def jsons = RUN_STRIPY.out.json.mix(todo.reuse.map { meta -> [meta, file(meta.previous.json), []] })
     MAKE_REPORTS(
         jsons,
-        file("${projectDir}/assets/templates/results_template.html", checkIfExists: true),
+        files("${projectDir}/assets/templates/{results_template.html,population_chart.js}", checkIfExists: true),
+        file("${projectDir}/assets/stripy_population.json", checkIfExists: true),
         params.loci_lists,
         params.subset_svg_flag_threshold,
         params.loci_version,

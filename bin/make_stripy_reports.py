@@ -119,6 +119,16 @@ def deep_merge_defaults(target_dict: dict, default_dict: dict) -> dict:
     return target_dict
 
 
+def population_json(population: str, loci: list[str]) -> str:
+    """nf-stripy: the population asset cut to these loci, safe to embed in a <script> element."""
+    asset = json.loads(Path(population).read_text())
+    subset = {
+        'source': asset['source'],
+        'loci': {locus: asset['loci'][locus] for locus in loci if locus in asset['loci']},
+    }
+    return json.dumps(subset, separators=(',', ':')).replace('</', '<\\/')
+
+
 def main(
     input_json: str,
     output: str,
@@ -128,6 +138,8 @@ def main(
     subset_svg_flag: int,
     logfile: str,
     template: str,
+    population: str | None = None,
+    chart_js: str | None = None,
 ) -> None:
     # Extract sampleID from filename (e.g., "CPG276402.stripy.json" -> "CPG276402")
     filename = Path(input_json).name
@@ -225,13 +237,20 @@ def main(
 
     # --- Generate HTML Output ---
     # This script writes the final HTML to the --output path
+    # nf-stripy: the population distribution charts get the catalog population data for this report's loci, and the
+    # chart code. Without them the placeholders stay, and the report shows no charts
+    replacements = {'/*SampleResultsJSON*/': json.dumps(temp_data, indent=4)}
+    if population and chart_js:
+        replacements['/*PopulationDataJSON*/'] = population_json(population, loci_list)
+        replacements['/*PopulationChartJS*/'] = Path(chart_js).read_text()
     with (
         open(template) as results_html_template,
         open(output, 'w') as output_html_file,
     ):
         for line in results_html_template:
-            # double replace, single write
-            output_html_file.write(line.replace('/*SampleResultsJSON*/', json.dumps(temp_data, indent=4)))
+            for placeholder, value in replacements.items():
+                line = line.replace(placeholder, value)  # noqa: PLW2901
+            output_html_file.write(line)
 
     loguru.logger.info(f'  HTML file generated: {output}')
 
@@ -246,6 +265,8 @@ if __name__ == '__main__':
     parser.add_argument('--log_file', help='path to log missing loci to', required=True)
     parser.add_argument('--subset_svg_flag', help='default=1 0 for all loci 1 for flagged', required=True, type=int)
     parser.add_argument('--template', help='Path to the results_template.html report template', required=True)
+    parser.add_argument('--population', help='nf-stripy: assets/stripy_population.json, for the population charts')
+    parser.add_argument('--chart_js', help='nf-stripy: assets/templates/population_chart.js, the chart code')
     args = parser.parse_args()
     main(
         args.input_json,
@@ -256,4 +277,6 @@ if __name__ == '__main__':
         args.subset_svg_flag,
         logfile=args.log_file,
         template=args.template,
+        population=args.population,
+        chart_js=args.chart_js,
     )

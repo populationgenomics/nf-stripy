@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import re
 from argparse import ArgumentParser
 from collections import defaultdict
@@ -93,7 +94,22 @@ def digest_index_manifest(manifest_path: str) -> dict[str, dict[str, str]]:
     return dict(manifest_details)
 
 
-def main(manifest: str, dataset_name: str, output: str, log: str, templates: str) -> None:
+def embeddable_json(path: str | None) -> str:
+    """nf-stripy: a JSON file's content, safe inside a <script type="application/json"> element ('null' if none)."""
+    if not path:
+        return 'null'
+    return json.dumps(json.loads(Path(path).read_text()), separators=(',', ':')).replace('</', '<\\/')
+
+
+def main(
+    manifest: str,
+    dataset_name: str,
+    output: str,
+    log: str,
+    templates: str,
+    distribution: str | None = None,
+    population: str | None = None,
+) -> None:
     """Main function to generate the index HTML file."""
 
     digested_manifest = digest_index_manifest(manifest)
@@ -107,7 +123,12 @@ def main(manifest: str, dataset_name: str, output: str, log: str, templates: str
 
     template = env.get_template('index.html.jinja')
 
-    content = template.render(reports=index_entries, dataset=dataset_name)
+    content = template.render(
+        reports=index_entries,
+        dataset=dataset_name,
+        distribution_json=embeddable_json(distribution),
+        population_json=embeddable_json(population),
+    )
 
     # Write to output file
     with Path(output).open('w') as f:
@@ -121,6 +142,8 @@ if __name__ == '__main__':
     parser.add_argument('--output', help='Path to write the index HTML', required=True)
     parser.add_argument('--logfile', help='log of failed-to-find loci in this result', required=True)
     parser.add_argument('--templates', help='Directory holding index.html.jinja', required=True)
+    parser.add_argument('--distribution', help="nf-stripy: index_inputs.py's distribution.json")
+    parser.add_argument('--population', help='nf-stripy: assets/stripy_population.json, overlaid on the distribution')
     args = parser.parse_args()
     main(
         manifest=args.manifest,
@@ -128,4 +151,6 @@ if __name__ == '__main__':
         output=args.output,
         log=args.logfile,
         templates=args.templates,
+        distribution=args.distribution,
+        population=args.population,
     )

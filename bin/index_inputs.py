@@ -8,6 +8,8 @@ cpg-flow-stripy, plus the index's record spec.
 - reports.log: SG, report type, sample external ID, TimeOfAnalysis, missing loci, flagged loci - the line
   make_stripy_reports.py logged, rebuilt from the record's meta. Missing loci are measured against the current
   list: a report made before loci were added to its list shows them as missing
+- distribution.json: the dataset's allele repeat counts per locus, over the SGs on the page, from each record's
+  alleles meta (records made before nf-stripy added it have none, and are counted as without data)
 - title.txt: the dataset title, from the project's display name as cpg-flow did
 - index.record.json: type dataset_report with meta report_type index and report_subtype stripy, which hold
   whichever workflow made it. Primary the versioned index, secondary latest, linked to every SG on the page.
@@ -77,6 +79,24 @@ def index_lines(state: dict, loci_lists: dict[str, list[str]], web_prefix: str, 
     return manifest, log
 
 
+def distribution(state: dict, sgs: list[str]) -> dict:
+    """{loci: {locus: {counts: {repeats: alleles}, samples}}, samples_with_data, samples_total} over these SGs."""
+    loci: dict[str, dict] = {}
+    with_data = 0
+    for sg_id in sgs:
+        alleles = state['records'][sg_id].get('alleles') or {}
+        if alleles:
+            with_data += 1
+        for locus, repeats in alleles.items():
+            entry = loci.setdefault(locus, {'counts': {}, 'samples': 0})
+            entry['samples'] += 1
+            for r in repeats:
+                entry['counts'][str(r)] = entry['counts'].get(str(r), 0) + 1
+    for entry in loci.values():
+        entry['counts'] = dict(sorted(entry['counts'].items(), key=lambda item: int(item[0])))
+    return {'loci': dict(sorted(loci.items())), 'samples_with_data': with_data, 'samples_total': len(sgs)}
+
+
 def main(args: Namespace) -> None:
     state = json.loads(Path(args.state).read_text())
     loci_lists = json.loads(Path(args.loci_lists).read_text())
@@ -86,6 +106,7 @@ def main(args: Namespace) -> None:
     Path('title.txt').write_text(re.sub(r'[-_]', ' ', state['display_name']).title())
 
     sgs = sorted({line.split('\t')[0] for line in manifest})
+    Path('distribution.json').write_text(json.dumps(distribution(state, sgs), separators=(',', ':')))
     if sgs:
         record = {
             'project': args.project,

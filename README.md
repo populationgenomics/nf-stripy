@@ -77,6 +77,18 @@ Both from the images repo:
 
 HTML templates live in `assets/templates/` and are staged into the processes that use them.
 
+## Pages
+
+- **Subset reports**: each locus shows its STRipy catalog population distribution (All, AFR, AMR, EAS, EUR, SAS),
+  with the sample's alleles marked and the normal / intermediate / pathogenic ranges shaded.
+- **Index page**: 25 rows per page; sorting and column filters cover every row. A hidden **Repeat Distribution**
+  card charts the dataset's alleles per locus (blurred until clicked), with an optional catalog population overlay.
+  It uses each stripy record's `alleles` meta, so records made before that was added count as without data.
+- Population data: `assets/stripy_population.json`, extracted from STRipy's `catalog.json` by
+  `scripts/extract_stripy_population.py`. Re-run it when the STRipy commit in the stripy image changes.
+- Mockups from synthetic data: `uv run python test/html_mockups.py --output /tmp/nf-stripy-mockups`. The browser
+  tests (`test/test_html_pages.py`) drive these pages in Google Chrome with Playwright.
+
 ## Development
 
 ```bash

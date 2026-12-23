@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from index_inputs import affected_status, index_lines
+from index_inputs import affected_status, distribution, index_lines
 
 BIN = Path(__file__).parents[1] / 'bin'
 TEMPLATES = Path(__file__).parents[1] / 'assets' / 'templates'
@@ -116,3 +116,65 @@ def test_no_reports_no_record(tmp_path):
     run_index_inputs(tmp_path, STATE | {'records': {'CPG3': STATE['records']['CPG3']}})
     assert not (tmp_path / 'index.record.json').exists()
     assert (tmp_path / 'manifest.tsv').read_text() == ''
+
+
+def test_distribution_counts_alleles_over_the_page_sgs():
+    state = {
+        'records': {
+            'CPG1': {'alleles': {'AR': [21, 24], 'FMR1': [30]}},
+            'CPG2': {'alleles': {'AR': [21, 21]}},
+            'CPG3': {'reports': {}},  # a record made before alleles meta
+            'CPG4': {'alleles': {'AR': [99]}},  # not on the page
+        }
+    }
+    assert distribution(state, ['CPG1', 'CPG2', 'CPG3']) == {
+        'loci': {
+            'AR': {'counts': {'21': 3, '24': 1}, 'samples': 2},
+            'FMR1': {'counts': {'30': 1}, 'samples': 1},
+        },
+        'samples_with_data': 2,
+        'samples_total': 3,
+    }
+
+
+def test_distribution_counts_sort_numerically():
+    state = {'records': {'CPG1': {'alleles': {'AR': [100, 9, 21]}}}}
+    assert list(distribution(state, ['CPG1'])['loci']['AR']['counts']) == ['9', '21', '100']
+
+
+def test_index_page_embeds_distribution_and_population(tmp_path):
+    state = json.loads(json.dumps(STATE))
+    state['records']['CPG1']['alleles'] = {'AR': [21, 24]}
+    run_index_inputs(tmp_path, state)
+    dist = json.loads((tmp_path / 'distribution.json').read_text())
+    assert dist['loci'] == {'AR': {'counts': {'21': 1, '24': 1}, 'samples': 1}}
+    subprocess.run(
+        [
+            sys.executable, str(BIN / 'make_stripy_index.py'),
+            '--manifest', 'manifest.tsv', '--dataset', 'My Dataset', '--output', 'index.html',
+            '--logfile', 'reports.log', '--templates', str(TEMPLATES),
+            '--distribution', 'distribution.json',
+            '--population', str(Path(__file__).parents[1] / 'assets' / 'stripy_population.json'),
+        ],
+        cwd=tmp_path,
+        check=True,
+    )  # fmt: skip
+    page = (tmp_path / 'index.html').read_text()
+    embedded = page.split('<script type="application/json" id="dataset-distribution">')[1].split('</script>')[0]
+    assert json.loads(embedded) == dist
+    assert 'global.StripyCharts' in page  # the chart code is included
+
+
+def test_index_page_without_distribution_embeds_null(tmp_path):
+    run_index_inputs(tmp_path, STATE)
+    subprocess.run(
+        [
+            sys.executable, str(BIN / 'make_stripy_index.py'),
+            '--manifest', 'manifest.tsv', '--dataset', 'My Dataset', '--output', 'index.html',
+            '--logfile', 'reports.log', '--templates', str(TEMPLATES),
+        ],
+        cwd=tmp_path,
+        check=True,
+    )  # fmt: skip
+    page = (tmp_path / 'index.html').read_text()
+    assert '<script type="application/json" id="dataset-distribution">null</script>' in page
