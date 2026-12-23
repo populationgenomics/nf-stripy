@@ -57,7 +57,8 @@ params {
     gene_map: String
     ensembl_gff3: String
 
-    container: String
+    stripy_container: String
+    base_container: String
 }
 
 // per-run records, in the analysis dataset: the sample sheet
@@ -218,7 +219,7 @@ workflow {
     def jsons = RUN_STRIPY.out.json.mix(todo.reuse.map { meta -> [meta, file(meta.previous.json), []] })
     MAKE_REPORTS(
         jsons,
-        file("${projectDir}/assets/results_template.html"),
+        file("${projectDir}/assets/templates/results_template.html", checkIfExists: true),
         params.loci_lists,
         params.subset_svg_flag_threshold,
         params.loci_version,

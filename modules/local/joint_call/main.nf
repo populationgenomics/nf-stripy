@@ -1,6 +1,7 @@
 /*
  * Every STRipy JSON in a dataset -> one multi-sample VCF (stripy_to_vcf.py, unchanged logic), bgzipped and tabix
- * indexed, plus its record spec: type vcf, the .tbi as secondary file index, linked to every SG in the VCF.
+ * indexed (with pysam: STRipy's image has no tabix),
+ * plus its record spec: type vcf, the .tbi as secondary file index, linked to every SG in the VCF.
  */
 process JOINT_CALL {
     tag "${meta.dataset}"
@@ -21,7 +22,7 @@ process JOINT_CALL {
         --output joint_call.vcf.gz \\
         --mapping ${gene_map} \\
         --loci ${loci.join(' ')}
-    tabix joint_call.vcf.gz
+    python3 -c "import pysam; pysam.tabix_index('joint_call.vcf.gz', preset='vcf', force=True)"
 
     printf '%s' ${shellQuote(record)} > joint_call.record.json
     """

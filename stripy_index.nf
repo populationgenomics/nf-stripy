@@ -45,7 +45,7 @@ params {
     loci_list_datasets: Map
     loci_lists: Map
 
-    container: String
+    base_container: String
 
 }
 
@@ -68,7 +68,7 @@ workflow {
 
     MAKE_INDEX(
         states.map { ds, state -> [indexMeta(ds), state] },
-        file("${projectDir}/assets/index.html.jinja"),
+        files("${projectDir}/assets/templates/*.jinja", checkIfExists: true),
         params.sequencing_type,
         params.loci_version,
         params.arGuid,

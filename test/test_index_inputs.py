@@ -8,7 +8,7 @@ from pathlib import Path
 from index_inputs import affected_status, index_lines
 
 BIN = Path(__file__).parents[1] / 'bin'
-TEMPLATES = Path(__file__).parents[1] / 'assets'
+TEMPLATES = Path(__file__).parents[1] / 'assets' / 'templates'
 
 WEB = 'gs://cpg-ds-main-web'
 URL = 'https://main-web.populationgenomics.org.au/ds'

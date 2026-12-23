@@ -8,7 +8,7 @@ process MAKE_REPORTS {
 
     input:
     tuple val(meta), path(stripy_json), path(stripy_log)  // stripy_log: [] when the JSON is reused
-    path template
+    path template, stageAs: 'templates/*'
     val loci_lists            // [report type: [loci]], the types this SG needs
     val subset_svg_flag
     val loci_version

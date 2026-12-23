@@ -11,7 +11,7 @@ from conftest import LOCI_LISTS, PROJECT, locus, stripy, stripy_json
 from dataset_state import build_state, latest_joint_call_sgs, record_from_analysis, record_from_spec
 from stripy_record import build_record, outlier_meta
 
-TEMPLATE = str(Path(__file__).parents[1] / 'assets' / 'results_template.html')
+TEMPLATE = str(Path(__file__).parents[1] / 'assets' / 'templates' / 'results_template.html')
 
 
 def make_report(tmp_path: Path, json_path: str, report_type: str) -> Path:

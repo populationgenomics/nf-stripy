@@ -69,9 +69,13 @@ It indexes the run's dataset; `index_datasets: [ds1, ds2]` indexes others.
 
 ## Images
 
-Every task runs in `stripy-nf` (`params.container`), defined in the images repo at `images/stripy-nf/Dockerfile`:
-STRipy with ExpansionHunter, REViewer, samtools and bwa, plus jq, tabix, and the scripts' packages (metamist,
-cpg-utils, jinja2, loguru, pysam).
+Both from the images repo:
+- `params.stripy_container`, STRipy's image (`images/stripy`, as cpg-flow-stripy): `RUN_STRIPY` and `JOINT_CALL`.
+  STRipy with ExpansionHunter, REViewer, samtools, bwa and jq, and the pysam STRipy pins (the joint call indexes
+  its VCF with pysam).
+- `params.base_container`, `nf_base` (python, metamist, cpg-utils, jinja2, loguru): every other process.
+
+HTML templates live in `assets/templates/` and are staged into the processes that use them.
 
 ## Development
 
