@@ -154,7 +154,7 @@ def test_index_page_embeds_distribution_and_population(tmp_path):
             '--manifest', 'manifest.tsv', '--dataset', 'My Dataset', '--output', 'index.html',
             '--logfile', 'reports.log', '--templates', str(TEMPLATES),
             '--distribution', 'distribution.json',
-            '--population', str(Path(__file__).parents[1] / 'assets' / 'stripy_population.json'),
+            '--population', str(Path(__file__).parent / 'data' / 'stripy_population.json'),
         ],
         cwd=tmp_path,
         check=True,

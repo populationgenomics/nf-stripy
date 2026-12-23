@@ -143,7 +143,10 @@ if __name__ == '__main__':
     parser.add_argument('--logfile', help='log of failed-to-find loci in this result', required=True)
     parser.add_argument('--templates', help='Directory holding index.html.jinja', required=True)
     parser.add_argument('--distribution', help="nf-stripy: index_inputs.py's distribution.json")
-    parser.add_argument('--population', help='nf-stripy: assets/stripy_population.json, overlaid on the distribution')
+    parser.add_argument(
+        '--population',
+        help='nf-stripy: STRipy catalog population data (params.stripy_population), overlaid on the distribution',
+    )
     args = parser.parse_args()
     main(
         manifest=args.manifest,

@@ -9,7 +9,7 @@ process MAKE_INDEX {
     input:
     tuple val(meta), path(state)
     path templates, stageAs: 'templates/*'  // index.html.jinja and population_chart.js
-    path population           // assets/stripy_population.json, overlaid on the dataset distribution
+    path population           // params.stripy_population (STRipy catalog population data), overlaid on the dataset distribution
     val sequencing_type
     val loci_version
     val ar_guid

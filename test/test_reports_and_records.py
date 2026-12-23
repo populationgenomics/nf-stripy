@@ -263,7 +263,7 @@ def test_dataset_state_reads_alleles_from_metamist_and_specs():
 
 
 def test_report_embeds_population_for_its_loci_only(tmp_path, sample_json):
-    population = Path(__file__).parents[1] / 'assets' / 'stripy_population.json'
+    population = Path(__file__).parent / 'data' / 'stripy_population.json'
     chart = Path(__file__).parents[1] / 'assets' / 'templates' / 'population_chart.js'
     out = tmp_path / 'r.html'
     make_stripy_reports.main(

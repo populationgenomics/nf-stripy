@@ -265,7 +265,10 @@ if __name__ == '__main__':
     parser.add_argument('--log_file', help='path to log missing loci to', required=True)
     parser.add_argument('--subset_svg_flag', help='default=1 0 for all loci 1 for flagged', required=True, type=int)
     parser.add_argument('--template', help='Path to the results_template.html report template', required=True)
-    parser.add_argument('--population', help='nf-stripy: assets/stripy_population.json, for the population charts')
+    parser.add_argument(
+        '--population',
+        help='nf-stripy: STRipy catalog population data (params.stripy_population), for the population charts',
+    )
     parser.add_argument('--chart_js', help='nf-stripy: assets/templates/population_chart.js, the chart code')
     args = parser.parse_args()
     main(

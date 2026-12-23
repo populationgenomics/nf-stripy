@@ -9,7 +9,7 @@ process MAKE_REPORTS {
     input:
     tuple val(meta), path(stripy_json), path(stripy_log)  // stripy_log: [] when the JSON is reused
     path templates, stageAs: 'templates/*'  // results_template.html and population_chart.js
-    path population           // assets/stripy_population.json, for the reports' population charts
+    path population           // params.stripy_population (STRipy catalog population data), for the reports' population charts
     val loci_lists            // [report type: [loci]], the types this SG needs
     val subset_svg_flag
     val loci_version

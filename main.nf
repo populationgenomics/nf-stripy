@@ -55,6 +55,7 @@ params {
     loci_lists: Map
 
     gene_map: String
+    stripy_population: String
     ensembl_gff3: String
 
     stripy_container: String
@@ -220,7 +221,7 @@ workflow {
     MAKE_REPORTS(
         jsons,
         files("${projectDir}/assets/templates/{results_template.html,population_chart.js}", checkIfExists: true),
-        file("${projectDir}/assets/stripy_population.json", checkIfExists: true),
+        file(params.stripy_population, checkIfExists: true),
         params.loci_lists,
         params.subset_svg_flag_threshold,
         params.loci_version,

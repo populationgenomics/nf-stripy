@@ -46,6 +46,7 @@ params {
     loci_lists: Map
 
     base_container: String
+    stripy_population: String
 
 }
 
@@ -69,7 +70,7 @@ workflow {
     MAKE_INDEX(
         states.map { ds, state -> [indexMeta(ds), state] },
         files("${projectDir}/assets/templates/{index.html.jinja,population_chart.js}", checkIfExists: true),
-        file("${projectDir}/assets/stripy_population.json", checkIfExists: true),
+        file(params.stripy_population, checkIfExists: true),
         params.sequencing_type,
         params.loci_version,
         params.arGuid,

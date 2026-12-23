@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1]
 BIN = ROOT / 'bin'
 TEMPLATES = ROOT / 'assets' / 'templates'
-POPULATION = ROOT / 'assets' / 'stripy_population.json'
+POPULATION = ROOT / 'test' / 'data' / 'stripy_population.json'  # the same file as params.stripy_population
 
 REPORT_LOCI = {
     'paediatric': ['AFF2', 'ATXN7', 'DMPK', 'FMR1', 'FXN', 'PHOX2B', 'TBP', 'ZIC2', 'ZIC3'],
