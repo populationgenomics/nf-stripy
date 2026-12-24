@@ -3,18 +3,30 @@
  *
  * populationChartSVG(options) returns an SVG string:
  *   bars:      [{repeats, count}] the main distribution (a population's, or the dataset's), drawn as % of its total
- *   overlay:   [{repeats, count}] optional second distribution, drawn as a line over the bars (% of its own total)
+ *   overlays:  [{label, colour, points: [{repeats, count}]}] optional further distributions, each drawn as a line in
+ *              its colour over the bars (% of its own total), e.g. STRipy catalog populations
  *   markers:   [{repeats, label}] optional vertical lines, e.g. the sample's alleles
  *   diseases:  [{symbol, normal: [min, max], intermediate: [min, max] | null, pathogenic}] the catalog's ranges, the
  *              first disease's shaded behind the bars
- *   barLabel, overlayLabel: legend names
+ *   barLabel:  the bars' name, for tooltips and the legend
+ *
+ * POPULATIONS: the STRipy catalog populations, each with a fixed colour (Okabe-Ito, colour-blind safe) so a
+ * population looks the same on every chart.
  */
 (function (global) {
   'use strict';
 
+  var POPULATIONS = [
+    {key: 'All', name: 'All populations', colour: '#000000'},
+    {key: 'AFR', name: 'African', colour: '#E69F00'},
+    {key: 'AMR', name: 'American', colour: '#009E73'},
+    {key: 'EAS', name: 'East Asian', colour: '#CC79A7'},
+    {key: 'EUR', name: 'European', colour: '#0072B2'},
+    {key: 'SAS', name: 'South Asian', colour: '#56B4E9'},
+  ];
+
   var COLOURS = {
-    bar: '#4a7fb5',
-    overlay: '#222222',
+    bar: '#a3adb8',
     marker: '#d62728',
     normal: 'rgba(76, 175, 80, 0.10)',
     intermediate: 'rgba(255, 152, 0, 0.18)',
@@ -58,7 +70,8 @@
 
   function populationChartSVG(options) {
     var bars = options.bars || [];
-    var overlay = options.overlay || [];
+    var overlays = (options.overlays || []).filter(function (o) { return o.points && o.points.length; });
+    var overlayAll = [].concat.apply([], overlays.map(function (o) { return o.points; }));
     var markers = (options.markers || []).filter(function (m) { return isFinite(m.repeats); });
     var disease = (options.diseases || [])[0] || null;
     var width = options.width || 640;
@@ -67,7 +80,7 @@
     var plotW = width - margin.left - margin.right;
     var plotH = height - margin.top - margin.bottom;
 
-    if (!bars.length && !overlay.length) {
+    if (!bars.length && !overlays.length) {
       return '<svg class="population-chart" xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="40">' +
         '<text x="8" y="24" font-size="12" fill="#777">No distribution data for this locus</text></svg>';
     }
@@ -75,9 +88,9 @@
     // The x axis fits the bulk of the alleles (99.5% of each distribution, plus some room), so a long tail can't
     // squash the chart into a sliver: alleles beyond that limit are folded into one 'N+' bar. Sample alleles and the pathogenic cutoff
     // extend the axis when they are near it; further out they are pinned to the right edge with an arrow label
-    var bulk = Math.max(bulkMax(bars), bulkMax(overlay));
+    var bulk = Math.max.apply(null, [bulkMax(bars)].concat(overlays.map(function (o) { return bulkMax(o.points); })));
     var limit = Math.max(bulk + 25, bulk * 2);
-    var dataMax = Math.max.apply(null, bars.concat(overlay).map(function (p) { return p.repeats; }));
+    var dataMax = Math.max.apply(null, bars.concat(overlayAll).map(function (p) { return p.repeats; }));
     var hi = Math.min(dataMax, limit);
     var onScale = markers.filter(function (m) { return m.repeats <= limit; });
     var offScale = markers.filter(function (m) { return m.repeats > limit; });
@@ -87,9 +100,11 @@
     if (cutoff !== null && !cutoffOffScale) hi = Math.max(hi, cutoff + 2);
 
     var barsFolded = fold(bars, hi);
-    var overlayFolded = fold(overlay, hi);
-    var overflowAt = barsFolded.over || overlayFolded.over ? hi + 1 : null;
-    var lows = barsFolded.kept.concat(overlayFolded.kept).map(function (p) { return p.repeats; })
+    var overlaysFolded = overlays.map(function (o) { return fold(o.points, hi); });
+    var anyOver = barsFolded.over || overlaysFolded.some(function (f) { return f.over; });
+    var overflowAt = anyOver ? hi + 1 : null;
+    var lows = barsFolded.kept.concat([].concat.apply([], overlaysFolded.map(function (f) { return f.kept; })))
+      .map(function (p) { return p.repeats; })
       .concat(onScale.map(function (m) { return m.repeats; }));
     var xMin = Math.max(0, Math.min.apply(null, lows.length ? lows : [0]) - 1);
     var xMax = (overflowAt !== null ? overflowAt : hi) + 1;
@@ -98,12 +113,15 @@
 
     // percentages of each whole distribution, the folded tail included
     var barTotal = total(bars) || 1;
-    var overlayTotal = total(overlay) || 1;
     var barPoints = barsFolded.kept.concat(barsFolded.over ? [{repeats: overflowAt, count: barsFolded.over, overflow: true}] : []);
-    var overlayPoints = overlayFolded.kept.concat(overlayFolded.over ? [{repeats: overflowAt, count: overlayFolded.over, overflow: true}] : []);
+    var lines = overlays.map(function (o, n) {
+      var folded = overlaysFolded[n];
+      var points = folded.kept.concat(folded.over ? [{repeats: overflowAt, count: folded.over, overflow: true}] : []);
+      var sum = total(o.points) || 1;
+      return {label: o.label, colour: o.colour, points: points, pct: points.map(function (p) { return 100 * p.count / sum; })};
+    });
     var barPct = barPoints.map(function (p) { return 100 * p.count / barTotal; });
-    var overlayPct = overlayPoints.map(function (p) { return 100 * p.count / overlayTotal; });
-    var yMax = Math.max.apply(null, barPct.concat(overlayPct).concat([1]));
+    var yMax = Math.max.apply(null, barPct.concat([].concat.apply([], lines.map(function (l) { return l.pct; }))).concat([1]));
     yMax = Math.ceil(yMax / 5) * 5 || 5;
     function y(pct) { return margin.top + plotH - (pct / yMax) * plotH; }
 
@@ -121,7 +139,10 @@
         '<title>' + name + ' range: ' + from + (to >= 1e6 ? '+' : '-' + to) + '</title></rect>');
     }
     if (disease) {
-      if (disease.normal) shade(disease.normal[0], disease.normal[1], COLOURS.normal, 'normal');
+      // the catalog's normal range can overlap its intermediate one (ATXN7: 4-35 and 28-35): intermediate wins there
+      var normalEnd = disease.normal ? disease.normal[1] : null;
+      if (disease.normal && disease.intermediate && disease.intermediate[0] <= normalEnd) normalEnd = disease.intermediate[0] - 1;
+      if (disease.normal) shade(disease.normal[0], normalEnd, COLOURS.normal, 'normal');
       if (disease.intermediate) shade(disease.intermediate[0], disease.intermediate[1], COLOURS.intermediate, 'intermediate');
       if (cutoff !== null && !cutoffOffScale) shade(cutoff, 1e6, COLOURS.pathogenic, 'pathogenic');
     }
@@ -159,18 +180,21 @@
         barPct[i].toFixed(1) + '%)</title></rect>');
     });
 
-    // overlay line
-    if (overlayPoints.length) {
-      var path = overlayPoints.map(function (p, i) {
-        return (i ? 'L' : 'M') + x(p.repeats).toFixed(1) + ',' + y(overlayPct[i]).toFixed(1);
+    // overlay lines, one per population, each in its own colour
+    lines.forEach(function (line) {
+      var path = line.points.map(function (p, i) {
+        return (i ? 'L' : 'M') + x(p.repeats).toFixed(1) + ',' + y(line.pct[i]).toFixed(1);
       }).join(' ');
-      svg.push('<path class="dist-overlay" d="' + path + '" fill="none" stroke="' + COLOURS.overlay + '" stroke-width="1.5"/>');
-      overlayPoints.forEach(function (p, i) {
-        svg.push('<circle cx="' + x(p.repeats).toFixed(1) + '" cy="' + y(overlayPct[i]).toFixed(1) + '" r="2.5" fill="' +
-          COLOURS.overlay + '"><title>' + escapeXml(options.overlayLabel || 'Overlay') + ': ' + p.repeats +
-          (p.overflow ? '+' : '') + ' repeats, ' + overlayPct[i].toFixed(1) + '%</title></circle>');
+      svg.push('<g class="dist-overlay-group" data-label="' + escapeXml(line.label) + '">');
+      svg.push('<path class="dist-overlay" data-label="' + escapeXml(line.label) + '" d="' + path +
+        '" fill="none" stroke="' + line.colour + '" stroke-width="1.75" stroke-opacity="0.9"/>');
+      line.points.forEach(function (p, i) {
+        svg.push('<circle cx="' + x(p.repeats).toFixed(1) + '" cy="' + y(line.pct[i]).toFixed(1) + '" r="2.5" fill="' +
+          line.colour + '"><title>' + escapeXml(line.label) + ': ' + p.repeats + (p.overflow ? '+' : '') + ' repeats, ' +
+          line.pct[i].toFixed(1) + '%</title></circle>');
       });
-    }
+      svg.push('</g>');
+    });
 
     // markers: on the axis, or pinned to the right edge
     var edge = width - margin.right - 2;
@@ -227,7 +251,7 @@
     return Math.abs(a - b) < 70;
   }
 
-  // legend HTML for the chart's colours
+  // legend HTML for the chart's colours: the bars, each overlay line, the sample markers, the ranges
   function populationChartLegend(options) {
     function item(swatch, label) {
       return '<span class="me-3 mr-3" style="white-space:nowrap">' + swatch + ' ' + escapeXml(label) + '</span>';
@@ -236,24 +260,42 @@
       return '<span style="display:inline-block;width:12px;height:12px;vertical-align:-1px;background:' + colour +
         ';border:1px solid #ccc"></span>';
     }
+    function line(colour, dashed) {
+      return '<span style="display:inline-block;width:16px;border-top:2px ' + (dashed ? 'dashed' : 'solid') + ' ' + colour +
+        ';vertical-align:3px"></span>';
+    }
     var parts = [item(box(COLOURS.bar), options.barLabel || 'Alleles')];
-    if (options.overlayLabel) {
-      parts.push(item('<span style="display:inline-block;width:14px;border-top:2px solid ' + COLOURS.overlay +
-        ';vertical-align:3px"></span>', options.overlayLabel));
-    }
-    if (options.markerLabel) {
-      parts.push(item('<span style="display:inline-block;width:14px;border-top:2px dashed ' + COLOURS.marker +
-        ';vertical-align:3px"></span>', options.markerLabel));
-    }
+    (options.overlays || []).forEach(function (o) { parts.push(item(line(o.colour), o.label)); });
+    if (options.markerLabel) parts.push(item(line(COLOURS.marker, true), options.markerLabel));
     parts.push(item(box(COLOURS.normal), 'Normal'));
     parts.push(item(box(COLOURS.intermediate), 'Intermediate'));
     parts.push(item(box(COLOURS.pathogenic), 'Pathogenic'));
     return '<small class="text-muted">' + parts.join('') + '</small>';
   }
 
+  // checkboxes for the populations a catalog entry has, ticked per `checked`, each with its colour swatch
+  function populationToggles(entry, checked, skip) {
+    return POPULATIONS.filter(function (p) { return entry && entry.populations[p.key] && p.key !== skip; })
+      .map(function (p) {
+        return '<label class="population-toggle-label me-2 mr-2" style="white-space:nowrap;cursor:pointer;font-size:0.8rem">' +
+          '<input type="checkbox" class="population-toggle" value="' + p.key + '"' + (checked.indexOf(p.key) >= 0 ? ' checked' : '') +
+          ' style="vertical-align:-2px"> <span style="display:inline-block;width:14px;border-top:3px solid ' + p.colour +
+          ';vertical-align:3px"></span> ' + escapeXml(p.name) + '</label>';
+      }).join('');
+  }
+
+  // the overlays for the ticked populations of a catalog entry
+  function populationOverlays(entry, keys) {
+    return POPULATIONS.filter(function (p) { return entry && entry.populations[p.key] && keys.indexOf(p.key) >= 0; })
+      .map(function (p) { return {label: p.name, colour: p.colour, points: pointsFromCatalog(entry.populations[p.key])}; });
+  }
+
   global.StripyCharts = {
     populationChartSVG: populationChartSVG,
     populationChartLegend: populationChartLegend,
+    populationToggles: populationToggles,
+    populationOverlays: populationOverlays,
+    POPULATIONS: POPULATIONS,
     pointsFromCatalog: pointsFromCatalog,
     pointsFromCounts: pointsFromCounts,
   };

@@ -289,14 +289,16 @@
         <div class="card-body">
             <p class="text-muted small mb-2">
                 Allele repeat counts across this dataset's samples, per locus. Values are hidden by default: click the
-                chart to reveal it. Overlay a STRipy catalog population to compare.
+                chart to reveal it. Tick STRipy catalog populations to overlay them, each in its own colour.
             </p>
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <label for="distLocus" class="small">Locus</label>
                 <select id="distLocus" class="form-select form-select-sm w-auto" onchange="drawDistribution()"></select>
-                <label for="distOverlay" class="small ms-3">Population overlay</label>
-                <select id="distOverlay" class="form-select form-select-sm w-auto" onchange="drawDistribution()"></select>
                 <small id="distCaption" class="text-muted ms-3"></small>
+            </div>
+            <div class="d-flex flex-wrap align-items-center mb-2">
+                <small class="text-muted me-2">Population overlays (STRipy catalog):</small>
+                <span id="distOverlays"></span>
             </div>
             <div id="distChartWrap" class="dist-chart-wrap" onclick="toggleDistributionBlur()">
                 <div id="distChart" class="dist-chart"></div>
@@ -648,7 +650,8 @@
       }
 
       // ---- Repeat distribution ----
-      const POPULATION_NAMES = {All: 'All populations', AFR: 'African', AMR: 'American', EAS: 'East Asian', EUR: 'European', SAS: 'South Asian'};
+      // the ticked overlays, kept as the locus changes; 'All' to start
+      let distOverlayKeys = ['All'];
       let datasetDistribution = null;
       let stripyPopulation = null;
 
@@ -677,40 +680,34 @@
           option.textContent = `${locus} (${datasetDistribution.loci[locus].samples} samples)`;
           locusSelect.appendChild(option);
         });
-        document.getElementById('distLegend').innerHTML = StripyCharts.populationChartLegend({
-          barLabel: 'This dataset', overlayLabel: 'Population overlay'
-        });
         drawDistribution();
       }
 
       function drawDistribution() {
         const locus = document.getElementById('distLocus').value;
-        const overlaySelect = document.getElementById('distOverlay');
         const catalog = stripyPopulation && stripyPopulation.loci[locus];
 
-        // the overlay choices are the populations the catalog has for this locus
-        const current = overlaySelect.value || 'All';
-        overlaySelect.innerHTML = '<option value="none">None</option>';
-        ['All', 'AFR', 'AMR', 'EAS', 'EUR', 'SAS'].filter(p => catalog && catalog.populations[p]).forEach(p => {
-          const option = document.createElement('option');
-          option.value = p;
-          option.textContent = POPULATION_NAMES[p];
-          overlaySelect.appendChild(option);
-        });
-        overlaySelect.value = [...overlaySelect.options].some(o => o.value === current) ? current : 'none';
+        // a checkbox per population the catalog has for this locus, ticked as before
+        const toggles = document.getElementById('distOverlays');
+        toggles.innerHTML = catalog ? StripyCharts.populationToggles(catalog, distOverlayKeys) : '<small class="text-muted">none for this locus</small>';
+        toggles.querySelectorAll('.population-toggle').forEach(box => box.addEventListener('change', () => {
+          distOverlayKeys = [...toggles.querySelectorAll('.population-toggle:checked')].map(c => c.value);
+          drawDistribution();
+        }));
 
         const entry = datasetDistribution.loci[locus];
         const bars = StripyCharts.pointsFromCounts(entry.counts);
-        const overlayName = overlaySelect.value;
-        const overlay = overlayName !== 'none' ? StripyCharts.pointsFromCatalog(catalog.populations[overlayName]) : [];
+        const overlays = catalog ? StripyCharts.populationOverlays(catalog, distOverlayKeys) : [];
         document.getElementById('distChart').innerHTML = StripyCharts.populationChartSVG({
           bars: bars,
-          overlay: overlay,
+          overlays: overlays,
           diseases: catalog ? catalog.diseases : [],
           barLabel: 'This dataset',
-          overlayLabel: overlayName !== 'none' ? POPULATION_NAMES[overlayName] : '',
           width: 900,
           height: 260
+        });
+        document.getElementById('distLegend').innerHTML = StripyCharts.populationChartLegend({
+          barLabel: 'This dataset', overlays: overlays
         });
         const alleles = bars.reduce((sum, p) => sum + p.count, 0);
         document.getElementById('distCaption').textContent =

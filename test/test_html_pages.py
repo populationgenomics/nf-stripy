@@ -248,13 +248,29 @@ def test_distribution_chart_matches_the_data(open_page, index):
     assert bars == repeats
     assert page.inner_text('#distCaption').startswith(f'{2 * N_SGS} alleles from {N_SGS} samples')
 
-    # overlay on (All, the default) draws the catalog line; None removes it
-    assert page.input_value('#distOverlay') == 'All'
-    assert page.locator('#distChart .dist-overlay').count() == 1
-    page.select_option('#distOverlay', 'none')
-    assert page.locator('#distChart .dist-overlay').count() == 0
-    page.select_option('#distOverlay', 'EUR')
-    assert page.locator('#distChart .dist-overlay').count() == 1
+    # 'All' is ticked to start; each ticked population adds a line in its own colour, unticking removes it
+    toggles = '#distOverlays .population-toggle'
+    assert page.eval_on_selector_all(toggles, 'bs => bs.map(b => b.value)') == [
+        'All',
+        'AFR',
+        'AMR',
+        'EAS',
+        'EUR',
+        'SAS',
+    ]
+    assert overlay_lines(page.locator('#distChart')) == {'All populations': '#000000'}
+    page.check(f'{toggles}[value=EUR]')
+    page.check(f'{toggles}[value=AFR]')
+    assert overlay_lines(page.locator('#distChart')) == {
+        'All populations': '#000000',
+        'African': '#E69F00',
+        'European': '#0072B2',
+    }
+    legend = page.inner_text('#distLegend')
+    assert all(name in legend for name in ['This dataset', 'All populations', 'African', 'European'])
+    assert 'East Asian' not in legend
+    page.uncheck(f'{toggles}[value=All]')
+    assert set(overlay_lines(page.locator('#distChart'))) == {'African', 'European'}
 
     # FMR1's ranges are shaded
     for name in ['normal', 'intermediate', 'pathogenic']:
@@ -264,7 +280,8 @@ def test_distribution_chart_matches_the_data(open_page, index):
     page.select_option('#distLocus', 'ATXN7')
     atxn7 = sorted({r for record in state['records'].values() for r in record['alleles']['ATXN7']})
     assert page.eval_on_selector_all('#distChart .dist-bar', 'bs => bs.map(b => Number(b.dataset.repeats))') == atxn7
-    assert page.input_value('#distOverlay') == 'EUR'
+    assert page.eval_on_selector_all(f'{toggles}:checked', 'bs => bs.map(b => b.value)') == ['AFR', 'EUR']
+    assert set(overlay_lines(page.locator('#distChart'))) == {'African', 'European'}
 
 
 def test_distribution_counts_samples_without_allele_data(open_page, tmp_path):
@@ -308,11 +325,22 @@ def test_report_population_chart_per_locus(open_page, tmp_path):
     total = sum(population['loci']['FMR1']['populations']['All']['counts'])
     assert section.locator('.population-caption').inner_text().startswith(f'{total} alleles in All populations')
 
-    options = section.locator('.population-select option').evaluate_all('os => os.map(o => o.value)')
-    assert options == ['All', 'AFR', 'AMR', 'EAS', 'EUR', 'SAS']
-    section.locator('.population-select').select_option('EAS')
-    assert chart_bars(section) == [str(r) for r in population['loci']['FMR1']['populations']['EAS']['repeats']]
-    assert 'East Asian' in section.locator('.population-caption').inner_text()
+    # 'All' is the bars; the five superpopulations are lines to tick, none to start
+    toggles = section.locator('.population-toggle')
+    assert toggles.evaluate_all('bs => bs.map(b => b.value)') == ['AFR', 'AMR', 'EAS', 'EUR', 'SAS']
+    assert overlay_lines(section) == {}
+    section.locator('.population-toggle[value=EAS]').check()
+    section.locator('.population-toggle[value=SAS]').check()
+    assert overlay_lines(section) == {'East Asian': '#CC79A7', 'South Asian': '#56B4E9'}
+    assert chart_bars(section) == [str(r) for r in population['loci']['FMR1']['populations']['All']['repeats']]
+    eas = population['loci']['FMR1']['populations']['EAS']['repeats']
+    assert section.locator('.dist-overlay-group[data-label="East Asian"] circle').count() == len(eas)
+    legend = section.locator('.population-legend').inner_text()
+    assert 'East Asian' in legend and 'South Asian' in legend and 'African' not in legend
+    section.locator('.population-toggle[value=EAS]').uncheck()
+    assert overlay_lines(section) == {'South Asian': '#56B4E9'}
+    # each card's toggles are its own
+    assert page.locator('.population-distribution[data-locus=ATXN7] .population-toggle:checked').count() == 0
 
 
 def test_report_equal_alleles_share_one_marker(open_page, tmp_path):
@@ -326,6 +354,15 @@ def test_report_equal_alleles_share_one_marker(open_page, tmp_path):
         repeats = [a['Repeats'] for a in details['Alleles']]
         count = page.locator(f'.population-distribution[data-locus="{locus}"] .dist-marker').count()
         assert count == len(set(repeats)), locus
+
+
+def overlay_lines(container) -> dict[str, str]:
+    """{population name: line colour} for the overlay lines drawn in a chart."""
+    return dict(
+        container.locator('.dist-overlay').evaluate_all(
+            'ps => ps.map(p => [p.dataset.label, p.getAttribute("stroke")])'
+        )
+    )
 
 
 def chart_bars(section) -> list[str]:
@@ -394,3 +431,36 @@ def test_report_without_population_has_no_charts(open_page, tmp_path):
     page = open_page(build_report(tmp_path, population=False))
     assert page.locator('.population-distribution').count() == 0
     assert page.locator('[id^=row_FMR1_]').count() == 1  # STRipy's own page still renders
+
+
+def test_report_all_overlays_share_the_folded_axis(open_page, tmp_path):
+    """FXN with every superpopulation ticked: the lines fold their tails into the same 'N+' slot as the bars."""
+    page = open_page(build_report(tmp_path))
+    page.locator('[id^=row_FXN_]').click()
+    page.wait_for_timeout(600)
+    section = page.locator('.population-distribution[data-locus=FXN]')
+    for box in section.locator('.population-toggle').all():
+        box.check()
+    assert len(overlay_lines(section)) == 5
+    overflow = chart_bars(section)[-1]
+    assert overflow.endswith('+')
+    population = json.loads(POPULATION.read_text())['loci']['FXN']['populations']
+    folded_at = int(overflow[:-1])
+    for name, key in [('African', 'AFR'), ('European', 'EUR')]:
+        tips = section.locator(f'.dist-overlay-group[data-label="{name}"] circle title').evaluate_all(
+            'ts => ts.map(t => t.textContent)'
+        )
+        if max(population[key]['repeats']) >= folded_at:
+            assert tips[-1].startswith(f'{name}: {folded_at}+ repeats')
+        assert all(int(t.split(': ')[1].split(' ')[0].rstrip('+')) <= folded_at for t in tips)
+
+
+def test_report_overlapping_ranges_shade_intermediate_over_normal(open_page, tmp_path):
+    """ATXN7's catalog normal range (4-35) overlaps its intermediate range (28-35): normal stops where it starts."""
+    page = open_page(build_report(tmp_path))
+    section = page.locator('.population-distribution[data-locus=ATXN7]')
+    normal = section.locator('.range-normal').evaluate(
+        'r => [Number(r.getAttribute("x")), Number(r.getAttribute("width"))]'
+    )
+    intermediate = section.locator('.range-intermediate').evaluate('r => Number(r.getAttribute("x"))')
+    assert normal[0] + normal[1] <= intermediate + 0.5
