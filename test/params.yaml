@@ -1,0 +1,19 @@
+# Stub-run params: a cut-down stand-in for production-pipelines-configuration's config/nf-stripy/params.yaml
+loci_version: '1.3'
+stripy_analysis_type: extended
+custom_bed_only: false
+subset_svg_flag_threshold: 1
+stripy_locus_list: default
+joint_call_loci_list: default_with_exclusions
+stripy_config:
+  output_json: true
+stripy_dataset_config: {}
+loci_list_datasets:
+  default_with_exclusions: [rdnow]
+  paediatric: [rdnow]
+  neuro_with_research_inclusions: [perth-neuro]
+loci_lists:
+  default: [AR, ATXN1, HTT]
+  default_with_exclusions: [AR, ATXN1]
+  paediatric: [AR, FMR1]
+  neuro_with_research_inclusions: [ATXN1, HTT]
