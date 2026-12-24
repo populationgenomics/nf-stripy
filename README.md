@@ -101,5 +101,5 @@ nextflow lint main.nf stripy_index.nf modules nextflow.config conf
 
 Offline wiring check by hand: write a sample sheet JSON (see `test/test_nextflow_stub.py`), point
 `process.withName:BUILD_SAMPLESHEET.ext.stub_samplesheet` at it in a config file, and run
-`nextflow run main.nf -stub -profile test -c that.config -params-file test/params.yaml --cohorts COH1 --gene_map <existing file>`.
-`test/params.yaml` is a cut-down stand-in for the production params file.
+`nextflow run main.nf -stub -profile test -c that.config -params-file params.json --cohorts COH1 --gene_map <existing file>`,
+where `params.json` is `STUB_PARAMS` from `test/test_nextflow_stub.py` (a cut-down stand-in for the production params file).

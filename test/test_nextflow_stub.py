@@ -14,8 +14,37 @@ pytestmark = pytest.mark.skipif(shutil.which('nextflow') is None, reason='nextfl
 
 MAIN_NF = Path(__file__).parents[1] / 'main.nf'
 INDEX_NF = Path(__file__).parents[1] / 'stripy_index.nf'
-PARAMS = Path(__file__).parent / 'params.yaml'  # stands in for production-pipelines-configuration's params file
-VERSION = '1.3'  # test/params.yaml
+VERSION = '1.3'
+
+# a cut-down stand-in for production-pipelines-configuration's config/nf-stripy/params.yaml, written per test
+STUB_PARAMS = {
+    'loci_version': VERSION,
+    'stripy_analysis_type': 'extended',
+    'custom_bed_only': False,
+    'subset_svg_flag_threshold': 1,
+    'stripy_locus_list': 'default',
+    'joint_call_loci_list': 'default_with_exclusions',
+    'stripy_config': {'output_json': True},
+    'stripy_dataset_config': {},
+    'loci_list_datasets': {
+        'default_with_exclusions': ['rdnow'],
+        'paediatric': ['rdnow'],
+        'neuro_with_research_inclusions': ['perth-neuro'],
+    },
+    'loci_lists': {
+        'default': ['AR', 'ATXN1', 'HTT'],
+        'default_with_exclusions': ['AR', 'ATXN1'],
+        'paediatric': ['AR', 'FMR1'],
+        'neuro_with_research_inclusions': ['ATXN1', 'HTT'],
+    },
+}
+
+
+def params_file(directory: Path) -> Path:
+    """STUB_PARAMS as a params file (JSON, which -params-file reads as well as YAML)."""
+    path = directory / 'params.json'
+    path.write_text(json.dumps(STUB_PARAMS))
+    return path
 
 
 def row(sg_id: str, dataset: str, data: Path, run: bool, needed: list[str], previous: dict | None = None) -> dict:
@@ -77,7 +106,7 @@ def run(tmp_path):
             [
                 'nextflow', 'run', str(MAIN_NF), '-stub', '-profile', 'test',
                 '-c', str(tmp_path / 'stub.config'),
-                *(['-params-file', str(PARAMS)] if params else []),
+                *(['-params-file', str(params_file(tmp_path))] if params else []),
                 '-with-trace', str(trace),
                 '--cohorts', 'COH1',
                 '--output_root', str(out),
@@ -244,7 +273,7 @@ def run_index(tmp_path: Path, *args: str) -> tuple[subprocess.CompletedProcess, 
         [
             'nextflow', 'run', str(INDEX_NF), '-stub', '-profile', 'test',
             '-c', str(config),
-            '-params-file', str(PARAMS),
+            '-params-file', str(params_file(tmp_path)),
             '--dataset', 'rdnow',
             '--output_root', str(out),
             *args,
