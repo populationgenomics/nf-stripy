@@ -24,7 +24,7 @@
 include { DATASET_STATE } from './modules/local/dataset_state'
 include { MAKE_INDEX } from './modules/local/make_index'
 include { REGISTER_ANALYSIS as REGISTER_INDEX } from './modules/local/register_analysis'
-include { indexMeta; metamistProject } from './modules/local/common'
+include { idList; indexMeta; metamistProject } from './modules/local/common'
 
 /*
  * Types only: the defaults are in nextflow.config, and the loci lists come from the params file. Both are shared
@@ -32,7 +32,7 @@ include { indexMeta; metamistProject } from './modules/local/common'
  */
 params {
     dataset: String
-    index_datasets: String? // or a list, from a config file; default: dataset
+    index_datasets: String? // or a list, from a params file (see idList); default: dataset
     sequencing_type: String
     accessLevel: String
     arGuid: String
@@ -57,9 +57,7 @@ workflow {
     if (!(params.sequencing_type in ['genome', 'exome'])) {
         error("--sequencing_type must be genome or exome, got '${params.sequencing_type}'")
     }
-    def datasets = params.index_datasets
-        ? ((params.index_datasets instanceof List) ? params.index_datasets : params.index_datasets.toString().tokenize(', '))
-        : [params.dataset]
+    def datasets = params.index_datasets ? idList(params.index_datasets) : [params.dataset]
 
     // no records from this run to overlay: the state is Metamist's alone
     def states = DATASET_STATE(

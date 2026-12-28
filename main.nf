@@ -20,7 +20,7 @@ include { PARSE_GFF } from './modules/local/parse_gff'
 include { JOINT_CALL } from './modules/local/joint_call'
 include { REGISTER_ANALYSIS as REGISTER_STRIPY } from './modules/local/register_analysis'
 include { REGISTER_ANALYSIS as REGISTER_JOINT_CALL } from './modules/local/register_analysis'
-include { bucket; metamistProject; stripyDir; toJson } from './modules/local/common'
+include { bucket; idList; metamistProject; stripyDir; toJson } from './modules/local/common'
 
 /*
  * Types only: the defaults are in nextflow.config. STRipy settings and loci lists have none there: they come from
@@ -31,8 +31,8 @@ params {
     sequencing_type: String
     accessLevel: String
     arGuid: String
-    cohorts: String? // or a list, from a config file
-    sgids: String?   // or a list, from a config file
+    cohorts: String? // or a list, from a params file: see idList
+    sgids: String?   // or a list, from a params file: see idList
     output_root: String?
 
     register: Boolean
@@ -65,13 +65,6 @@ params {
 // per-run records, in the analysis dataset: the sample sheet
 def runDir() {
     "${bucket(params.dataset, '')}/stripy/runs/${params.arGuid}"
-}
-
-// a list from a params or config file, or a comma/space separated string from the command line. Each ID is trimmed,
-// so a stray space in a list item can't make it miss
-def idList(param) {
-    def ids = (param instanceof List) ? param : param.toString().tokenize(', ')
-    ids.collect { id -> id.toString().trim() }.findAll { id -> id }
 }
 
 // the overrides merged over STRipy's own config.json: the dataset's, if it has any, else the standard ones.

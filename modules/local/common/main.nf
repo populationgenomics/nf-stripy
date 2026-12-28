@@ -45,6 +45,12 @@ def listsInScope(ds) {
         .collectEntries { type, _datasets -> [(type): params.loci_lists[type]] }
 }
 
+// the IDs in a param: a comma/space separated string from the command line, or a list from a params file. The params are
+// declared String, so Nextflow has already made a list into the text '[ID1, ID2]' by the time it gets here
+def idList(param) {
+    param.toString().replaceAll(/[\[\]]/, '').tokenize(', ')
+}
+
 def toJson(value) {
     groovy.json.JsonOutput.toJson(value)
 }
