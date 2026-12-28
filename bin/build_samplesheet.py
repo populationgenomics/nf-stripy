@@ -12,6 +12,8 @@ Run by BUILD_SAMPLESHEET at the start of main.nf. Input rules follow nf-align's 
 - an SG's dataset is its sample's project, without any -test suffix. Its project must match the access level
 - each SG needs a completed, active 'cram' analysis (the latest is used, as cpg-flow does). SGs without one are
   skipped with a warning, as STRipy has nothing to read
+- a row carries the reference its CRAM was written against, when the cram analysis records one (meta.ref_fasta,
+  set by nf-align's registration). Empty otherwise: main.nf then uses params.ref_fasta, which older CRAMs used
 
 Per SG, the latest completed, active 'stripy' analysis is its previous record. With none (or with
 --rerun-stripy), STRipy runs and every report type in scope for the dataset is made. Otherwise the JSON is reused,
@@ -183,6 +185,7 @@ def row_for(sg: dict, dataset: str, scope: dict[str, list[str]], rerun_stripy: b
         'sex': SEXES.get(participant.get('reportedSex'), ''),
         'cram': cram_path,
         'crai': f'{cram_path}.crai',
+        'cram_ref': (cram.get('meta') or {}).get('ref_fasta') or '',
         'previous': previous,
         'run_stripy': run_stripy,
         'reports_needed': [report_type for report_type in report_types if report_type not in have],

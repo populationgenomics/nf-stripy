@@ -4,6 +4,7 @@ call skip rule. Placeholder files stand in for data; skipped when nextflow isn't
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -47,7 +48,15 @@ def params_file(directory: Path) -> Path:
     return path
 
 
-def row(sg_id: str, dataset: str, data: Path, run: bool, needed: list[str], previous: dict | None = None) -> dict:
+def row(
+    sg_id: str,
+    dataset: str,
+    data: Path,
+    run: bool,
+    needed: list[str],
+    previous: dict | None = None,
+    cram_ref: str = '',
+) -> dict:
     return {
         'sg_id': sg_id,
         'dataset': dataset,
@@ -56,6 +65,7 @@ def row(sg_id: str, dataset: str, data: Path, run: bool, needed: list[str], prev
         'sex': 'female',
         'cram': str(data / 'x.cram'),
         'crai': str(data / 'x.cram.crai'),
+        'cram_ref': cram_ref,
         'previous': previous,
         'run_stripy': run,
         'reports_needed': needed,
@@ -70,7 +80,7 @@ def run(tmp_path):
     """
     data = tmp_path / 'data'
     data.mkdir()
-    for name in ['x.cram', 'x.cram.crai', 'ref.fa', 'ref.fa.fai', 'gff3.gz']:
+    for name in ['x.cram', 'x.cram.crai', 'ref.fa', 'ref.fa.fai', 'align.fa', 'align.fa.fai', 'gff3.gz']:
         (data / name).touch()
     (data / 'CPG2.stripy.json').write_text('{}')
     previous = {
@@ -84,7 +94,8 @@ def run(tmp_path):
         row('CPG1', 'rdnow', data, True, ['default_with_exclusions', 'paediatric']),
         row('CPG2', 'rdnow', data, False, ['default_with_exclusions'], previous),
         row('CPG3', 'rdnow', data, False, [], previous),
-        row('CPG4', 'perth-neuro', data, True, ['neuro_with_research_inclusions']),
+        # its cram analysis records the reference it was written against, read in place of --ref_fasta
+        row('CPG4', 'perth-neuro', data, True, ['neuro_with_research_inclusions'], cram_ref=str(data / 'align.fa')),
     ]
     (tmp_path / 'sheet.json').write_text(json.dumps(sheet))
 
@@ -157,6 +168,15 @@ def test_full_run(run):
     assert tasks(trace, 'JOINT_CALL') == {'rdnow', 'perth-neuro'}
     assert not [r for r in trace if r['name'].startswith('PARSE_GFF')]
     assert not [r for r in trace if r['name'].startswith('REGISTER')]  # --register false in the test profile
+
+    # each CRAM is read with the reference its analysis records, else --ref_fasta
+    staged = {
+        re.search(r'(CPG\d+)\.stripy\.json', task.joinpath('.command.sh').read_text())[1]: sorted(
+            p.name for p in (task / 'ref').iterdir()
+        )
+        for task in (ref.parent for ref in work.glob('*/*/ref'))
+    }
+    assert staged == {'CPG1': ['ref.fa', 'ref.fa.fai'], 'CPG4': ['align.fa', 'align.fa.fai']}
 
     assert published(out) == {
         'ds/main/stripy/runs/local-test/samplesheet.json',

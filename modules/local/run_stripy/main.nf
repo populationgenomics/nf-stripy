@@ -7,9 +7,8 @@ process RUN_STRIPY {
     tag "${meta.id}"
 
     input:
-    tuple val(meta), path(cram), path(crai)
-    path fasta               // params.ref_fasta, for every CRAM
-    path fai                 // params.ref_fai, its index
+    // fasta and fai: the reference the CRAM was written against (its analysis's ref_fasta, else params.ref_fasta)
+    tuple val(meta), path(cram), path(crai), path(fasta, stageAs: 'ref/*'), path(fai, stageAs: 'ref/*')
     path custom_bed          // [] for none
     val loci                 // loci for --locus; empty for custom BED loci only
     val analysis_type        // standard | extended

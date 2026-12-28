@@ -23,7 +23,13 @@ def test_new_sg_runs_stripy_and_needs_every_report_in_scope():
 def test_latest_cram():
     row = rows([sg('CPG1', [cram(1, 'gs://old.cram'), cram(5, 'gs://new.cram')])])['CPG1']
     assert row['cram'] == 'gs://new.cram'
-    assert 'cram_ref' not in row
+
+
+def test_cram_reference_from_its_analysis():
+    recorded = cram(1, 'gs://c.cram', ref_fasta='gs://refs/new_align.fasta')
+    assert rows([sg('CPG1', [recorded])])['CPG1']['cram_ref'] == 'gs://refs/new_align.fasta'
+    # an older CRAM's analysis records none: main.nf falls back to params.ref_fasta
+    assert rows([sg('CPG2', [cram(2, 'gs://c.cram')])])['CPG2']['cram_ref'] == ''
 
 
 def test_existing_record_reuses_json_and_needs_only_missing_reports():

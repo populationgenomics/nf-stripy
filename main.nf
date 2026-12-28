@@ -134,6 +134,7 @@ def parseRow(r) {
         sex: r.sex,
         cram: r.cram,
         crai: r.crai,
+        ref: r.cram_ref ? cramRef(r.cram_ref) : [fasta: params.ref_fasta, fai: params.ref_fai],
         previous: r.previous,
         runStripy: r.run_stripy,
         reportsNeeded: r.reports_needed,
@@ -145,6 +146,14 @@ def parseRow(r) {
         html: "${webDir}/${r.sg_id}.stripy.html".toString(),
         reports: r.reports_needed.collectEntries { type -> [(type): "${reportDir}/${r.sg_id}__${type}.html".toString()] },
     ]
+}
+
+/*
+ * The reference a CRAM's analysis records (nf-align writes its CRAMs against its own reference, not
+ * params.ref_fasta, so decoding them against the default would fail), with the .fai beside it
+ */
+def cramRef(fasta) {
+    [fasta: fasta, fai: "${fasta}.fai".toString()]
 }
 
 /*
@@ -208,9 +217,7 @@ workflow {
     def custom_bed = params.custom_loci_bed ? file(params.custom_loci_bed) : []
     def builtin_loci = params.custom_bed_only ? [] : params.loci_lists[params.stripy_locus_list]
     RUN_STRIPY(
-        todo.run.map { meta -> [meta, file(meta.cram), file(meta.crai)] },
-        file(params.ref_fasta),
-        file(params.ref_fai),
+        todo.run.map { meta -> [meta, file(meta.cram), file(meta.crai), file(meta.ref.fasta), file(meta.ref.fai)] },
         custom_bed,
         builtin_loci,
         params.stripy_analysis_type,
