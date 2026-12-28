@@ -1,10 +1,12 @@
 """index_inputs.py rebuilds the manifest and log that make_stripy_index.py reads, from a dataset's state."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from index_inputs import affected_status, distribution, index_lines
 
 BIN = Path(__file__).parents[1] / 'bin'
@@ -110,12 +112,22 @@ def test_index_page_and_record(tmp_path):
     assert f'{URL}/stripy/1.1/x.html' in page
     assert 'CPG2' in page
     assert 'CPG3' not in page
+    # SG, family, then the participant's ID under Ext.ID and the sample's under Ext.Sample
+    table = page.split('id="report-table"')[1]
+    headers = re.findall(r'<th [^>]*>([^<]*)</th>', table)[:4]
+    cells = re.findall(r'<td>([^<]*)</td>', table)[:4]
+    assert dict(zip(headers, cells, strict=True)) == {
+        'Sample': 'CPG1',
+        'Family': 'F1',
+        'Ext.ID': 'P1',
+        'Ext.Sample': 'S1',
+    }
 
 
-def test_no_reports_no_record(tmp_path):
-    run_index_inputs(tmp_path, STATE | {'records': {'CPG3': STATE['records']['CPG3']}})
+def test_no_reports_fails(tmp_path):
+    with pytest.raises(subprocess.CalledProcessError):
+        run_index_inputs(tmp_path, STATE | {'records': {'CPG3': STATE['records']['CPG3']}})
     assert not (tmp_path / 'index.record.json').exists()
-    assert (tmp_path / 'manifest.tsv').read_text() == ''
 
 
 def test_distribution_counts_alleles_over_the_page_sgs():

@@ -7,7 +7,7 @@
  *     gs://cpg-<dataset>-main-web/stripy/<loci_version>/<dataset>_index.html   (versioned)
  *     gs://cpg-<dataset>-main-web/stripy/<dataset>_index.html                  (latest)
  *
- * and registers the versioned page as a dataset_report (report_type index, report_subtype stripy), linked to every
+ * (exomes: under exome/stripy/) and registers the versioned page as a dataset_report (report_type index, report_subtype stripy), linked to every
  * SG on it. The page covers every SG in the dataset with a stripy record, showing the report types in scope for the
  * dataset now, with missing loci measured against the current lists. It reads no STRipy files, only record meta.
  *

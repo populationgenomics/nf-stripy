@@ -16,7 +16,7 @@ process MAKE_INDEX {
 
     output:
     tuple val(meta), path("${meta.dataset}_index.html"), emit: index
-    tuple val(meta), path('index.record.json'), optional: true, emit: record
+    tuple val(meta), path('index.record.json'), emit: record
 
     script:
     """

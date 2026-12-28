@@ -164,7 +164,7 @@ def in_scope(dataset: str, scope: dict[str, list[str]]) -> list[str]:
     return [report_type for report_type, datasets in scope.items() if dataset in datasets]
 
 
-def row_for(sg: dict, dataset: str, scope: dict[str, list[str]], rerun_stripy: bool) -> dict | None:
+def  row_for(sg: dict, dataset: str, scope: dict[str, list[str]], rerun_stripy: bool) -> dict | None:
     """One sample sheet row, or None (with a warning) for an SG without a CRAM."""
     sg_id = sg['id']
     cram = latest_analysis(sg['analyses'], 'cram')

@@ -12,8 +12,9 @@ cpg-flow-stripy, plus the index's record spec.
   alleles meta (records made before nf-stripy added it have none, and are counted as without data)
 - title.txt: the dataset title, from the project's display name as cpg-flow did
 - index.record.json: type dataset_report with meta report_type index and report_subtype stripy, which hold
-  whichever workflow made it. Primary the versioned index, secondary latest, linked to every SG on the page.
-  Not written when no SG has a report in scope, as a record needs at least one SG
+  whichever workflow made it. Primary the versioned index, secondary latest, linked to every SG on the page
+
+Fails when no SG has a report in scope, so an empty page is never published over a real one.
 
 Only report types in scope for the dataset now are shown, and an SG without a report of one of them is left off
 that type's rows.
@@ -101,29 +102,32 @@ def main(args: Namespace) -> None:
     state = json.loads(Path(args.state).read_text())
     loci_lists = json.loads(Path(args.loci_lists).read_text())
     manifest, log = index_lines(state, loci_lists, args.web_prefix, args.web_url)
-    Path('manifest.tsv').write_text('\n'.join(manifest) + '\n' if manifest else '')
-    Path('reports.log').write_text('\n'.join(log) + '\n' if log else '')
+    if not manifest:
+        raise ValueError(
+            f'{state["dataset"]}: no SG has a report in scope ({", ".join(loci_lists) or "none"}), so no index'
+        )
+    Path('manifest.tsv').write_text('\n'.join(manifest) + '\n')
+    Path('reports.log').write_text('\n'.join(log) + '\n')
     Path('title.txt').write_text(re.sub(r'[-_]', ' ', state['display_name']).title())
 
     sgs = sorted({line.split('\t')[0] for line in manifest})
     Path('distribution.json').write_text(json.dumps(distribution(state, sgs), separators=(',', ':')))
-    if sgs:
-        record = {
-            'project': args.project,
-            'type': 'dataset_report',
-            'output': args.index_uri,
-            'secondary': {'latest': args.latest_uri},
-            'sgs': sgs,
-            'meta': {
-                'report_type': REPORT_TYPE,
-                'report_subtype': REPORT_SUBTYPE,
-                'dataset': state['dataset'],
-                'sequencing_type': args.sequencing_type,
-                'loci_version': args.loci_version,
-                'ar-guid': args.ar_guid,
-            },
-        }
-        Path('index.record.json').write_text(json.dumps(record, indent=2))
+    record = {
+        'project': args.project,
+        'type': 'dataset_report',
+        'output': args.index_uri,
+        'secondary': {'latest': args.latest_uri},
+        'sgs': sgs,
+        'meta': {
+            'report_type': REPORT_TYPE,
+            'report_subtype': REPORT_SUBTYPE,
+            'dataset': state['dataset'],
+            'sequencing_type': args.sequencing_type,
+            'loci_version': args.loci_version,
+            'ar-guid': args.ar_guid,
+        },
+    }
+    Path('index.record.json').write_text(json.dumps(record, indent=2))
 
 
 if __name__ == '__main__':

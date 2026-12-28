@@ -20,7 +20,7 @@ include { PARSE_GFF } from './modules/local/parse_gff'
 include { JOINT_CALL } from './modules/local/joint_call'
 include { REGISTER_ANALYSIS as REGISTER_STRIPY } from './modules/local/register_analysis'
 include { REGISTER_ANALYSIS as REGISTER_JOINT_CALL } from './modules/local/register_analysis'
-include { bucket; metamistProject; toJson } from './modules/local/common'
+include { bucket; metamistProject; stripyDir; toJson } from './modules/local/common'
 
 /*
  * Types only: the defaults are in nextflow.config. STRipy settings and loci lists have none there: they come from
@@ -67,9 +67,11 @@ def runDir() {
     "${bucket(params.dataset, '')}/stripy/runs/${params.arGuid}"
 }
 
-// a list from config, or a comma/space separated string from the command line
+// a list from a params or config file, or a comma/space separated string from the command line. Each ID is trimmed,
+// so a stray space in a list item can't make it miss
 def idList(param) {
-    (param instanceof List) ? param : param.toString().tokenize(', ')
+    def ids = (param instanceof List) ? param : param.toString().tokenize(', ')
+    ids.collect { id -> id.toString().trim() }.findAll { id -> id }
 }
 
 // the overrides merged over STRipy's own config.json: the dataset's, if it has any, else the standard ones.
@@ -119,12 +121,12 @@ def checkNoRunRecords() {
 /*
  * A sample sheet row -> meta: what the SG needs, and where its outputs go. json and html are where this run
  * publishes a new JSON and raw HTML; a reused JSON stays where its record says (meta.previous.json).
- * Everything goes under stripy/, where cpg-flow-stripy wrote: the tool and its outputs are the same, only the
+ * Everything goes under stripy/ (exome/stripy/ for exomes), where cpg-flow-stripy wrote: the tool and its outputs are the same, only the
  * orchestration differs.
  */
 def parseRow(r) {
-    def mainDir = "${bucket(r.dataset, '')}/stripy"
-    def webDir = "${bucket(r.dataset, 'web')}/stripy"
+    def mainDir = stripyDir(r.dataset, '')
+    def webDir = stripyDir(r.dataset, 'web')
     def reportDir = "${webDir}/${params.loci_version}"
     [
         id: r.sg_id,
@@ -172,7 +174,7 @@ def jointCallInput(ds, state_file) {
         log.info("${ds}: joint call skipped, the last one already covers all ${sgs.size()} SGs with a stripy record")
         return null
     }
-    def vcfDir = "${bucket(ds, '')}/stripy/joint_call/${params.arGuid}"
+    def vcfDir = "${stripyDir(ds, '')}/joint_call/${params.arGuid}"
     def meta = [dataset: ds, vcfDir: vcfDir]
     def vcf = "${vcfDir}/joint_call.vcf.gz".toString()
     def record = toJson([
@@ -257,6 +259,7 @@ workflow {
         states.map { ds, state -> jointCallInput(ds, state) }.filter { input -> input != null },
         gene_map,
         params.loci_lists[params.joint_call_loci_list],
+        params.register_wait_minutes,
     )
 
     if (params.register) {

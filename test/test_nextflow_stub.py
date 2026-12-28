@@ -229,6 +229,15 @@ def test_full_run(run):
         assert spec['secondary'] == {'index': f'{spec["output"]}.tbi'}
 
 
+def test_exome_outputs_have_their_own_directory(run):
+    result, out, _trace, work = run('--sequencing_type', 'exome')
+    assert result.returncode == 0, result.stdout + result.stderr
+    outputs = {path for path in published(out) if '/runs/' not in path}
+    assert outputs
+    assert all(path.split('/')[2:4] == ['exome', 'stripy'] for path in outputs), outputs
+    assert record(work, 'CPG1.record.json')['output'] == str(out / 'rdnow/main/exome/stripy/CPG1.stripy.json')
+
+
 def test_joint_call_skipped_when_sgs_unchanged(run):
     result, _out, trace, _work = run(joint_call_sgs=['CPG2', 'CPG1'])
     assert result.returncode == 0, result.stdout + result.stderr
@@ -282,10 +291,12 @@ STATE = {
 }
 
 
-def run_index(tmp_path: Path, *args: str) -> tuple[subprocess.CompletedProcess, Path, Path]:
+def run_index(
+    tmp_path: Path, *args: str, state_data: dict | None = None
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
     """Run stripy_index.nf in stub mode, with a prepared dataset state standing in for Metamist."""
     state = tmp_path / 'state.json'
-    state.write_text(json.dumps(STATE))
+    state.write_text(json.dumps(state_data or STATE))
     config = tmp_path / 'stub.config'
     config.write_text(f"process {{ withName: 'DATASET_STATE' {{ ext.stub_state = '{state}' }} }}\n")
     out = tmp_path / 'results'
@@ -322,6 +333,23 @@ def test_index_workflow(tmp_path):
     assert spec['sgs'] == ['CPG1']  # CPG2 has no report in scope, so it isn't on the page
     assert spec['meta']['report_type'] == 'index'
     assert spec['meta']['report_subtype'] == 'stripy'
+
+
+def test_exome_index_has_its_own_directory(tmp_path):
+    result, out, work = run_index(tmp_path, '--accessLevel', 'test', '--sequencing_type', 'exome')
+    assert result.returncode == 0, result.stdout + result.stderr
+    pages = {f'rdnow/test-web/exome/stripy/{VERSION}/rdnow_index.html', 'rdnow/test-web/exome/stripy/rdnow_index.html'}
+    assert published(out) == pages
+    spec = record(work, 'index.record.json')
+    assert {spec['output'], spec['secondary']['latest']} == {str(out / page) for page in pages}
+
+
+def test_empty_index_fails_and_publishes_nothing(tmp_path):
+    result, out, _work = run_index(
+        tmp_path, '--accessLevel', 'test', state_data=STATE | {'records': {}, 'metadata': {}}
+    )
+    assert result.returncode != 0
+    assert published(out) == set()
 
 
 def test_index_workflow_refuses_standard(tmp_path):

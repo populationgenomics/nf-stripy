@@ -63,8 +63,8 @@ def digest_logging(log_path: str, index_manifest: dict[str, dict[str, str]]) -> 
                 Entry(
                     sample=cpg_id,
                     report_type=re.sub(r'[-_]', ' ', report_type).title(),
-                    ext_sample=index_manifest[cpg_id]['ext_participant'],
-                    ext_participant=line_list[2],
+                    ext_sample=line_list[2],
+                    ext_participant=index_manifest[cpg_id]['ext_participant'],
                     run_date=re.sub(r'(\d{2})\.(\d{2})\.(\d{4}).*', r'\3/\2/\1', line_list[3]),
                     missing=line_list[4].rstrip(),
                     family=index_manifest[cpg_id]['family'],

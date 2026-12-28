@@ -18,9 +18,11 @@ the source of truth for inputs and the record of outputs. Design: `docs/PLAN.htm
 The index page is a separate workflow, `stripy_index.nf`: it overwrites the published pages, which standard access
 can't do, so it runs only at the full (or test) access level. Per dataset, over every SG with a `stripy` record, it
 overwrites `stripy/<loci_version>/<dataset>_index.html` and `stripy/<dataset>_index.html` in the web bucket, and
-registers a `dataset_report` (meta `report_type: index`, `report_subtype: stripy`). It reads only record meta.
+registers a `dataset_report` (meta `report_type: index`, `report_subtype: stripy`). It reads only record meta. A
+dataset with no reports in scope fails, leaving its published pages as they were.
 
-Outputs go under `stripy/` in each dataset's main and web buckets, as cpg-flow-stripy's did. No `-analysis` bucket.
+Outputs go under `stripy/` in each dataset's main and web buckets (`exome/stripy/` for exomes, as cpg-flow-stripy).
+No `-analysis` bucket, where cpg-flow-stripy kept its JSONs and logs.
 
 ## Loci lists and STRipy settings
 
