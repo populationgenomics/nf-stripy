@@ -105,7 +105,10 @@ def run(tmp_path):
         gene_map_exists: bool = True,
         params: bool = True,
         ids: dict[str, list[str]] | None = None,  # in the params file, instead of --cohorts
+        only: list[str] | None = None,  # the SGs to keep in the sheet, if not all
     ):
+        if only:
+            (tmp_path / 'sheet.json').write_text(json.dumps([r for r in sheet if r['sg_id'] in only]))
         config = (
             f"process {{ withName: 'BUILD_SAMPLESHEET' {{ ext.stub_samplesheet = '{tmp_path / 'sheet.json'}' }} }}\n"
         )
@@ -253,11 +256,23 @@ def test_exome_outputs_have_their_own_directory(run):
 
 
 def test_joint_call_skipped_when_sgs_unchanged(run):
-    result, _out, trace, _work = run(joint_call_sgs=['CPG2', 'CPG1'])
+    result, _out, trace, _work = run(joint_call_sgs=['CPG2'], only=['CPG2', 'CPG3', 'CPG4'])
     assert result.returncode == 0, result.stdout + result.stderr
-    # rdnow's last joint call covers CPG1 and CPG2 already; perth-neuro's (the same stub list) doesn't cover CPG4
+    # rdnow has no new JSON, and its last joint call covers CPG2; perth-neuro has a new one, CPG4's
     assert tasks(trace, 'JOINT_CALL') == {'perth-neuro'}
     assert 'rdnow: joint call skipped' in result.stdout + (Path(_work).parent / '.nextflow.log').read_text()
+
+
+def test_new_json_remakes_the_joint_call_from_the_task_output(run):
+    # the last joint call covers rdnow's SGs already, but CPG1's JSON is new
+    result, _out, trace, work = run(joint_call_sgs=['CPG1', 'CPG2'])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert tasks(trace, 'JOINT_CALL') == {'rdnow', 'perth-neuro'}
+    # CPG1's is RUN_STRIPY's own output, not the published copy; CPG2's is where its record says
+    [new] = work.glob('*/*/jsons/CPG1.stripy.json')
+    [reused] = work.glob('*/*/jsons/CPG2.stripy.json')
+    assert new.resolve().is_relative_to(work.resolve())
+    assert reused.resolve() == (work.parent / 'data' / 'CPG2.stripy.json').resolve()
 
 
 def test_gene_map_built_when_missing(run, tmp_path):

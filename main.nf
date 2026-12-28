@@ -153,18 +153,22 @@ def cramRef(fasta) {
 
 /*
  * A dataset's joint call input: [meta, every stripy JSON, record spec], or null when it would repeat the last
- * one. The JSONs sit in Autoclass buckets, where each read costs, so the joint call only runs when the set of SGs
- * with a stripy record differs from the set the last joint call linked.
+ * one. The JSONs sit in Autoclass buckets, where each read costs, so the joint call only runs when this run made a
+ * new JSON for the dataset, or the set of SGs with a stripy record differs from the set the last joint call linked.
+ *
+ * new_jsons, [[SG ID, JSON]], come straight from RUN_STRIPY: their published copies may not be there yet, or on a
+ * rerun may still be the old ones. Only the other SGs' JSONs are read from where their records say.
  */
-def jointCallInput(ds, state_file) {
+def jointCallInput(ds, state_file, new_jsons) {
     def state = new groovy.json.JsonSlurper().parseText(state_file.text)
     def sgs = state.records.keySet().sort()
     if (!sgs) {
         log.warn("${ds}: no SG has a stripy record, so no joint call")
         return null
     }
-    if (state.joint_call_sgs != null && state.joint_call_sgs.sort() == sgs) {
-        log.info("${ds}: joint call skipped, the last one already covers all ${sgs.size()} SGs with a stripy record")
+    def made = new_jsons.collectEntries { sg, json -> [(sg): json] }
+    if (!sgs.any { sg -> made.containsKey(sg) } && state.joint_call_sgs != null && state.joint_call_sgs.sort() == sgs) {
+        log.info("${ds}: joint call skipped, no new STRipy JSONs and the last one covers all ${sgs.size()} SGs with a stripy record")
         return null
     }
     def vcfDir = "${stripyDir(ds, '')}/joint_call/${params.arGuid}"
@@ -178,7 +182,7 @@ def jointCallInput(ds, state_file) {
         sgs: sgs,
         meta: [vcf_type: 'joint_call', vcf_subtype: 'stripy', dataset: ds, sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid],
     ])
-    [meta, sgs.collect { sg -> file(state.records[sg].json) }, record]
+    [meta, sgs.collect { sg -> made[sg] ?: file(state.records[sg].json) }, record]
 }
 
 workflow {
@@ -248,11 +252,16 @@ workflow {
     def gene_map = file(params.gene_map).exists()
         ? channel.value(file(params.gene_map))
         : PARSE_GFF(file(params.ensembl_gff3), params.gene_map)
+    // a dataset whose state failed has new JSONs but no state, and gets no joint call
+    def new_jsons = RUN_STRIPY.out.json.map { meta, json, _log -> [meta.dataset, [meta.id, json]] }.groupTuple()
     JOINT_CALL(
-        states.map { ds, state -> jointCallInput(ds, state) }.filter { input -> input != null },
+        states
+            .join(new_jsons, remainder: true)
+            .filter { _ds, state, _made -> state != null }
+            .map { ds, state, made -> jointCallInput(ds, state, made ?: []) }
+            .filter { input -> input != null },
         gene_map,
         params.loci_lists[params.joint_call_loci_list],
-        params.register_wait_minutes,
     )
 
     if (params.register) {
