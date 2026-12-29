@@ -79,14 +79,17 @@ HTML templates live in `assets/templates/` and are staged into the processes tha
 
 ## Pages
 
-- **Subset reports**: each locus shows its STRipy catalog population distribution (All, AFR, AMR, EAS, EUR, SAS),
-  with the sample's alleles marked and the normal / intermediate / pathogenic ranges shaded.
+- **Subset reports**: each locus charts the 1000 Genomes distribution from STRipy's catalog as bars, with the
+  sample's alleles marked and the normal / intermediate / pathogenic ranges shaded. Reference populations can be
+  overlaid as lines: 1000 Genomes (AFR, AMR, EAS, EUR, SAS) solid, gnomAD v3.1.3 (All, AFR, AMR, ASJ, EAS, FIN, MID,
+  NFE, SAS) dashed, an ancestry group in both sources in the same colour.
 - **Index page**: 25 rows per page; sorting and column filters cover every row. A hidden **Repeat Distribution**
-  card charts the dataset's alleles per locus (blurred until clicked), with an optional catalog population overlay.
+  card charts the dataset's alleles per locus (blurred until clicked), with the same reference population overlays.
   It uses each stripy record's `alleles` meta, so records made before that was added count as without data.
-- Population data: `params.stripy_population`, in `gs://cpg-common-main/references/stripy/` beside the gene map,
-  extracted from STRipy's `catalog.json` by `scripts/extract_stripy_population.py` (copy in `test/data/` for the
-  tests). Remake it when the STRipy commit in the stripy image changes.
+- Population data: `params.stripy_population`, set in production-pipelines-configuration's params file beside the
+  custom loci BED. Built from STRipy's `catalog.json` and gnomAD's `gnomAD_STR_distributions__<date>.json.gz` by
+  `scripts/extract_stripy_population.py` (copy in `test/data/` for the tests). Remake it when the STRipy commit in
+  the stripy image or the gnomAD release changes.
 - Mockups from synthetic data: `uv run python test/html_mockups.py --output /tmp/nf-stripy-mockups`. The browser
   tests (`test/test_html_pages.py`) drive these pages in Google Chrome with Playwright.
 

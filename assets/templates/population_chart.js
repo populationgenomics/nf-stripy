@@ -3,27 +3,52 @@
  *
  * populationChartSVG(options) returns an SVG string:
  *   bars:      [{repeats, count}] the main distribution (a population's, or the dataset's), drawn as % of its total
- *   overlays:  [{label, colour, points: [{repeats, count}]}] optional further distributions, each drawn as a line in
- *              its colour over the bars (% of its own total), e.g. STRipy catalog populations
+ *   overlays:  [{label, colour, dash, points: [{repeats, count}]}] optional further distributions, each drawn as a
+ *              line in its colour over the bars (% of its own total), dashed if `dash`, e.g. reference populations
  *   markers:   [{repeats, label}] optional vertical lines, e.g. the sample's alleles
  *   diseases:  [{symbol, normal: [min, max], intermediate: [min, max] | null, pathogenic}] the catalog's ranges, the
  *              first disease's shaded behind the bars
  *   barLabel:  the bars' name, for tooltips and the legend
  *
- * POPULATIONS: the STRipy catalog populations, each with a fixed colour (Okabe-Ito, colour-blind safe) so a
- * population looks the same on every chart.
+ * POPULATIONS: the reference populations, each with a fixed colour so a population looks the same on every chart:
+ * 1000 Genomes (STRipy's catalog) as solid lines, gnomAD as dashed lines. An ancestry group in both sources shares a
+ * colour (Okabe-Ito, colour-blind safe; gnomAD NFE takes 1000 Genomes EUR's); gnomAD-only groups take Tol's muted
+ * colours. The population JSON keys gnomAD's populations 'gnomAD:<group>'.
  */
 (function (global) {
   'use strict';
 
-  var POPULATIONS = [
-    {key: 'All', name: 'All populations', colour: '#000000'},
-    {key: 'AFR', name: 'African', colour: '#E69F00'},
-    {key: 'AMR', name: 'American', colour: '#009E73'},
-    {key: 'EAS', name: 'East Asian', colour: '#CC79A7'},
-    {key: 'EUR', name: 'European', colour: '#0072B2'},
-    {key: 'SAS', name: 'South Asian', colour: '#56B4E9'},
+  var SOURCES = [
+    {key: '1000G', name: '1000 Genomes', dash: false},
+    {key: 'gnomAD', name: 'gnomAD', dash: true},
   ];
+
+  var POPULATIONS = [
+    {key: 'All', source: '1000G', name: 'All populations', colour: '#000000'},
+    {key: 'AFR', source: '1000G', name: 'African', colour: '#E69F00'},
+    {key: 'AMR', source: '1000G', name: 'American', colour: '#009E73'},
+    {key: 'EAS', source: '1000G', name: 'East Asian', colour: '#CC79A7'},
+    {key: 'EUR', source: '1000G', name: 'European', colour: '#0072B2'},
+    {key: 'SAS', source: '1000G', name: 'South Asian', colour: '#56B4E9'},
+    {key: 'gnomAD:All', source: 'gnomAD', name: 'All populations', colour: '#000000'},
+    {key: 'gnomAD:AFR', source: 'gnomAD', name: 'African', colour: '#E69F00'},
+    {key: 'gnomAD:AMR', source: 'gnomAD', name: 'American', colour: '#009E73'},
+    {key: 'gnomAD:ASJ', source: 'gnomAD', name: 'Ashkenazi Jewish', colour: '#999933'},
+    {key: 'gnomAD:EAS', source: 'gnomAD', name: 'East Asian', colour: '#CC79A7'},
+    {key: 'gnomAD:FIN', source: 'gnomAD', name: 'Finnish', colour: '#882255'},
+    {key: 'gnomAD:MID', source: 'gnomAD', name: 'Middle Eastern', colour: '#44AA99'},
+    {key: 'gnomAD:NFE', source: 'gnomAD', name: 'Non-Finnish European', colour: '#0072B2'},
+    {key: 'gnomAD:SAS', source: 'gnomAD', name: 'South Asian', colour: '#56B4E9'},
+  ];
+
+  function sourceOf(population) {
+    return SOURCES.find(function (s) { return s.key === population.source; });
+  }
+
+  // a population's name on charts and legends, with its source: '1000G African', 'gnomAD Finnish'
+  function populationLabel(population) {
+    return population.source + ' ' + population.name;
+  }
 
   var COLOURS = {
     bar: '#a3adb8',
@@ -118,7 +143,7 @@
       var folded = overlaysFolded[n];
       var points = folded.kept.concat(folded.over ? [{repeats: overflowAt, count: folded.over, overflow: true}] : []);
       var sum = total(o.points) || 1;
-      return {label: o.label, colour: o.colour, points: points, pct: points.map(function (p) { return 100 * p.count / sum; })};
+      return {label: o.label, colour: o.colour, dash: o.dash, points: points, pct: points.map(function (p) { return 100 * p.count / sum; })};
     });
     var barPct = barPoints.map(function (p) { return 100 * p.count / barTotal; });
     var yMax = Math.max.apply(null, barPct.concat([].concat.apply([], lines.map(function (l) { return l.pct; }))).concat([1]));
@@ -187,7 +212,8 @@
       }).join(' ');
       svg.push('<g class="dist-overlay-group" data-label="' + escapeXml(line.label) + '">');
       svg.push('<path class="dist-overlay" data-label="' + escapeXml(line.label) + '" d="' + path +
-        '" fill="none" stroke="' + line.colour + '" stroke-width="1.75" stroke-opacity="0.9"/>');
+        '" fill="none" stroke="' + line.colour + '" stroke-width="1.75" stroke-opacity="0.9"' +
+        (line.dash ? ' stroke-dasharray="6,3"' : '') + '/>');
       line.points.forEach(function (p, i) {
         svg.push('<circle cx="' + x(p.repeats).toFixed(1) + '" cy="' + y(line.pct[i]).toFixed(1) + '" r="2.5" fill="' +
           line.colour + '"><title>' + escapeXml(line.label) + ': ' + p.repeats + (p.overflow ? '+' : '') + ' repeats, ' +
@@ -265,7 +291,7 @@
         ';vertical-align:3px"></span>';
     }
     var parts = [item(box(COLOURS.bar), options.barLabel || 'Alleles')];
-    (options.overlays || []).forEach(function (o) { parts.push(item(line(o.colour), o.label)); });
+    (options.overlays || []).forEach(function (o) { parts.push(item(line(o.colour, o.dash), o.label)); });
     if (options.markerLabel) parts.push(item(line(COLOURS.marker, true), options.markerLabel));
     parts.push(item(box(COLOURS.normal), 'Normal'));
     parts.push(item(box(COLOURS.intermediate), 'Intermediate'));
@@ -273,21 +299,29 @@
     return '<small class="text-muted">' + parts.join('') + '</small>';
   }
 
-  // checkboxes for the populations a catalog entry has, ticked per `checked`, each with its colour swatch
+  // checkboxes for the populations an entry has, ticked per `checked`, each with its colour swatch: a row per source
   function populationToggles(entry, checked, skip) {
-    return POPULATIONS.filter(function (p) { return entry && entry.populations[p.key] && p.key !== skip; })
-      .map(function (p) {
+    return SOURCES.map(function (source) {
+      var boxes = POPULATIONS.filter(function (p) {
+        return p.source === source.key && entry && entry.populations[p.key] && p.key !== skip;
+      }).map(function (p) {
         return '<label class="population-toggle-label me-2 mr-2" style="white-space:nowrap;cursor:pointer;font-size:0.8rem">' +
           '<input type="checkbox" class="population-toggle" value="' + p.key + '"' + (checked.indexOf(p.key) >= 0 ? ' checked' : '') +
-          ' style="vertical-align:-2px"> <span style="display:inline-block;width:14px;border-top:3px solid ' + p.colour +
-          ';vertical-align:3px"></span> ' + escapeXml(p.name) + '</label>';
-      }).join('');
+          ' style="vertical-align:-2px"> <span style="display:inline-block;width:14px;border-top:3px ' +
+          (source.dash ? 'dashed' : 'solid') + ' ' + p.colour + ';vertical-align:3px"></span> ' + escapeXml(p.name) + '</label>';
+      });
+      if (!boxes.length) return '';
+      return '<div class="population-source" data-source="' + source.key + '"><small class="text-muted me-2 mr-2">' +
+        escapeXml(source.name) + ':</small>' + boxes.join('') + '</div>';
+    }).join('');
   }
 
-  // the overlays for the ticked populations of a catalog entry
+  // the overlays for the ticked populations of an entry
   function populationOverlays(entry, keys) {
     return POPULATIONS.filter(function (p) { return entry && entry.populations[p.key] && keys.indexOf(p.key) >= 0; })
-      .map(function (p) { return {label: p.name, colour: p.colour, points: pointsFromCatalog(entry.populations[p.key])}; });
+      .map(function (p) {
+        return {label: populationLabel(p), colour: p.colour, dash: sourceOf(p).dash, points: pointsFromCatalog(entry.populations[p.key])};
+      });
   }
 
   global.StripyCharts = {
@@ -296,6 +330,8 @@
     populationToggles: populationToggles,
     populationOverlays: populationOverlays,
     POPULATIONS: POPULATIONS,
+    SOURCES: SOURCES,
+    populationLabel: populationLabel,
     pointsFromCatalog: pointsFromCatalog,
     pointsFromCounts: pointsFromCounts,
   };

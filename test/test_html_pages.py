@@ -248,7 +248,8 @@ def test_distribution_chart_matches_the_data(open_page, index):
     assert bars == repeats
     assert page.inner_text('#distCaption').startswith(f'{2 * N_SGS} alleles from {N_SGS} samples')
 
-    # 'All' is ticked to start; each ticked population adds a line in its own colour, unticking removes it
+    # 1000G 'All' is ticked to start; each ticked population adds a line in its own colour, unticking removes it.
+    # A row of toggles per source: 1000 Genomes, then gnomAD
     toggles = '#distOverlays .population-toggle'
     assert page.eval_on_selector_all(toggles, 'bs => bs.map(b => b.value)') == [
         'All',
@@ -257,20 +258,59 @@ def test_distribution_chart_matches_the_data(open_page, index):
         'EAS',
         'EUR',
         'SAS',
+        *[
+            'gnomAD:All',
+            'gnomAD:AFR',
+            'gnomAD:AMR',
+            'gnomAD:ASJ',
+            'gnomAD:EAS',
+            'gnomAD:FIN',
+            'gnomAD:MID',
+            'gnomAD:NFE',
+            'gnomAD:SAS',
+        ],
     ]
-    assert overlay_lines(page.locator('#distChart')) == {'All populations': '#000000'}
+    assert page.eval_on_selector_all('#distOverlays .population-source', 'ss => ss.map(s => s.dataset.source)') == [
+        '1000G',
+        'gnomAD',
+    ]
+    assert overlay_lines(page.locator('#distChart')) == {'1000G All populations': '#000000'}
     page.check(f'{toggles}[value=EUR]')
     page.check(f'{toggles}[value=AFR]')
     assert overlay_lines(page.locator('#distChart')) == {
-        'All populations': '#000000',
-        'African': '#E69F00',
-        'European': '#0072B2',
+        '1000G All populations': '#000000',
+        '1000G African': '#E69F00',
+        '1000G European': '#0072B2',
     }
     legend = page.inner_text('#distLegend')
-    assert all(name in legend for name in ['This dataset', 'All populations', 'African', 'European'])
+    assert all(name in legend for name in ['This dataset', '1000G All populations', '1000G African', '1000G European'])
     assert 'East Asian' not in legend
     page.uncheck(f'{toggles}[value=All]')
-    assert set(overlay_lines(page.locator('#distChart'))) == {'African', 'European'}
+    assert set(overlay_lines(page.locator('#distChart'))) == {'1000G African', '1000G European'}
+
+    # gnomAD's lines are dashed, in the colour of the same ancestry group in 1000 Genomes (NFE takes EUR's)
+    page.check(f'{toggles}[value="gnomAD:NFE"]')
+    page.check(f'{toggles}[value="gnomAD:FIN"]')
+    assert overlay_lines(page.locator('#distChart')) == {
+        '1000G African': '#E69F00',
+        '1000G European': '#0072B2',
+        'gnomAD Non-Finnish European': '#0072B2',
+        'gnomAD Finnish': '#882255',
+    }
+    dashes = dict(
+        page.locator('#distChart .dist-overlay').evaluate_all(
+            'ps => ps.map(p => [p.dataset.label, p.getAttribute("stroke-dasharray")])'
+        )
+    )
+    assert dashes == {
+        '1000G African': None,
+        '1000G European': None,
+        'gnomAD Non-Finnish European': '6,3',
+        'gnomAD Finnish': '6,3',
+    }
+    assert 'gnomAD Finnish' in page.inner_text('#distLegend')
+    page.uncheck(f'{toggles}[value="gnomAD:NFE"]')
+    page.uncheck(f'{toggles}[value="gnomAD:FIN"]')
 
     # FMR1's ranges are shaded
     for name in ['normal', 'intermediate', 'pathogenic']:
@@ -281,7 +321,7 @@ def test_distribution_chart_matches_the_data(open_page, index):
     atxn7 = sorted({r for record in state['records'].values() for r in record['alleles']['ATXN7']})
     assert page.eval_on_selector_all('#distChart .dist-bar', 'bs => bs.map(b => Number(b.dataset.repeats))') == atxn7
     assert page.eval_on_selector_all(f'{toggles}:checked', 'bs => bs.map(b => b.value)') == ['AFR', 'EUR']
-    assert set(overlay_lines(page.locator('#distChart'))) == {'African', 'European'}
+    assert set(overlay_lines(page.locator('#distChart'))) == {'1000G African', '1000G European'}
 
 
 def test_distribution_counts_samples_without_allele_data(open_page, tmp_path):
@@ -323,22 +363,47 @@ def test_report_population_chart_per_locus(open_page, tmp_path):
 
     assert chart_bars(section) == [str(r) for r in population['loci']['FMR1']['populations']['All']['repeats']]
     total = sum(population['loci']['FMR1']['populations']['All']['counts'])
-    assert section.locator('.population-caption').inner_text().startswith(f'{total} alleles in All populations')
+    assert section.locator('.population-caption').inner_text().startswith(f'{total} alleles in 1000G All populations')
 
-    # 'All' is the bars; the five superpopulations are lines to tick, none to start
+    # 1000G 'All' is the bars; the other reference populations are lines to tick, none to start
     toggles = section.locator('.population-toggle')
-    assert toggles.evaluate_all('bs => bs.map(b => b.value)') == ['AFR', 'AMR', 'EAS', 'EUR', 'SAS']
+    assert toggles.evaluate_all('bs => bs.map(b => b.value)') == [
+        'AFR',
+        'AMR',
+        'EAS',
+        'EUR',
+        'SAS',
+        *[
+            'gnomAD:All',
+            'gnomAD:AFR',
+            'gnomAD:AMR',
+            'gnomAD:ASJ',
+            'gnomAD:EAS',
+            'gnomAD:FIN',
+            'gnomAD:MID',
+            'gnomAD:NFE',
+            'gnomAD:SAS',
+        ],
+    ]
     assert overlay_lines(section) == {}
     section.locator('.population-toggle[value=EAS]').check()
     section.locator('.population-toggle[value=SAS]').check()
-    assert overlay_lines(section) == {'East Asian': '#CC79A7', 'South Asian': '#56B4E9'}
+    assert overlay_lines(section) == {'1000G East Asian': '#CC79A7', '1000G South Asian': '#56B4E9'}
     assert chart_bars(section) == [str(r) for r in population['loci']['FMR1']['populations']['All']['repeats']]
     eas = population['loci']['FMR1']['populations']['EAS']['repeats']
-    assert section.locator('.dist-overlay-group[data-label="East Asian"] circle').count() == len(eas)
+    assert section.locator('.dist-overlay-group[data-label="1000G East Asian"] circle').count() == len(eas)
     legend = section.locator('.population-legend').inner_text()
-    assert 'East Asian' in legend and 'South Asian' in legend and 'African' not in legend
+    assert '1000G East Asian' in legend and '1000G South Asian' in legend and 'African' not in legend
     section.locator('.population-toggle[value=EAS]').uncheck()
-    assert overlay_lines(section) == {'South Asian': '#56B4E9'}
+    assert overlay_lines(section) == {'1000G South Asian': '#56B4E9'}
+    # gnomAD's FMR1 distribution, from the population data, as a dashed line
+    section.locator('.population-toggle[value="gnomAD:All"]').check()
+    gnomad = population['loci']['FMR1']['populations']['gnomAD:All']['repeats']
+    assert section.locator('.dist-overlay-group[data-label="gnomAD All populations"] circle').count() <= len(gnomad)
+    assert (
+        section.locator('.dist-overlay[data-label="gnomAD All populations"]').get_attribute('stroke-dasharray') == '6,3'
+    )
+    section.locator('.population-toggle[value="gnomAD:All"]').uncheck()
     # each card's toggles are its own
     assert page.locator('.population-distribution[data-locus=ATXN7] .population-toggle:checked').count() == 0
 
@@ -434,19 +499,19 @@ def test_report_without_population_has_no_charts(open_page, tmp_path):
 
 
 def test_report_all_overlays_share_the_folded_axis(open_page, tmp_path):
-    """FXN with every superpopulation ticked: the lines fold their tails into the same 'N+' slot as the bars."""
+    """FXN with every reference population ticked: the lines fold their tails into the same 'N+' slot as the bars."""
     page = open_page(build_report(tmp_path))
     page.locator('[id^=row_FXN_]').click()
     page.wait_for_timeout(600)
     section = page.locator('.population-distribution[data-locus=FXN]')
     for box in section.locator('.population-toggle').all():
         box.check()
-    assert len(overlay_lines(section)) == 5
+    assert len(overlay_lines(section)) == 14  # 5 from 1000 Genomes, 9 from gnomAD
     overflow = chart_bars(section)[-1]
     assert overflow.endswith('+')
     population = json.loads(POPULATION.read_text())['loci']['FXN']['populations']
     folded_at = int(overflow[:-1])
-    for name, key in [('African', 'AFR'), ('European', 'EUR')]:
+    for name, key in [('1000G African', 'AFR'), ('1000G European', 'EUR'), ('gnomAD African', 'gnomAD:AFR')]:
         tips = section.locator(f'.dist-overlay-group[data-label="{name}"] circle title').evaluate_all(
             'ts => ts.map(t => t.textContent)'
         )
