@@ -86,8 +86,8 @@ HTML templates live in `assets/templates/` and are staged into the processes tha
 - **Index page**: 25 rows per page; sorting and column filters cover every row. A hidden **Repeat Distribution**
   card charts the dataset's alleles per locus (blurred until clicked), with the same reference population overlays.
   It uses each stripy record's `alleles` meta, so records made before that was added count as without data.
-- Population data: `params.stripy_population`, set in production-pipelines-configuration's params file beside the
-  custom loci BED. Built from STRipy's `catalog.json` and gnomAD's `gnomAD_STR_distributions__<date>.json.gz` by
+- Population data: `params.stripy_population`, in `gs://cpg-common-main/references/stripy/` beside the gene map,
+  with its default in `nextflow.config` next to the stripy image it matches. Built from STRipy's `catalog.json` and gnomAD's `gnomAD_STR_distributions__<date>.json.gz` by
   `scripts/extract_stripy_population.py` (copy in `test/data/` for the tests). Remake it when the STRipy commit in
   the stripy image or the gnomAD release changes.
 - Mockups from synthetic data: `uv run python test/html_mockups.py --output /tmp/nf-stripy-mockups`. The browser

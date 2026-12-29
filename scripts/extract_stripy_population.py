@@ -19,9 +19,10 @@ gnomAD release changes, and name the file for both, with the date it was made, a
     python3 scripts/extract_stripy_population.py --catalog catalog.json --commit <commit> \
         --gnomad gnomAD_STR_distributions__<date>.json.gz --output test/data/stripy_population.json
     gcloud storage cp test/data/stripy_population.json \
-        gs://cpg-seqr-test/stripy/<yymmdd>_stripy_population_<short commit>_gnomad_<date>.json
+        gs://cpg-common-main/references/stripy/<yymmdd>_stripy_population_<short commit>_gnomad_<date>.json
 
-then point stripy_population in production-pipelines-configuration's config/nf-stripy/params.yaml at the new file.
+then point params.stripy_population (nextflow.config) at the new file, in the same change as any stripy_container
+bump it goes with.
 """
 
 import gzip
