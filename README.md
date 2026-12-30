@@ -13,14 +13,17 @@ the source of truth for inputs and the record of outputs. Design: `docs/PLAN.htm
 3. Makes each SG's missing subset reports (report types in scope for its dataset), then registers a new `stripy`
    record holding the full current state: JSON, raw HTML, every report, with per-report meta.
 4. Per dataset in the run, over every SG in the dataset with a `stripy` record: a joint-call VCF (`vcf` record,
-   meta `vcf_type: joint_call`, `vcf_subtype: stripy`). Skipped when its SG set hasn't changed since the last one.
+   meta `vcf_type: joint_call`, `vcf_subtype: stripy`). Skipped when the run
+   made no new STRipy JSON for the dataset and its SG set hasn't changed since the last one.
 
 The index page is a separate workflow, `stripy_index.nf`: it overwrites the published pages, which standard access
 can't do, so it runs only at the full (or test) access level. Per dataset, over every SG with a `stripy` record, it
 overwrites `stripy/<loci_version>/<dataset>_index.html` and `stripy/<dataset>_index.html` in the web bucket, and
-registers a `dataset_report` (meta `report_type: index`, `report_subtype: stripy`). It reads only record meta.
+registers a `dataset_report` (meta `report_type: index`, `report_subtype: stripy`). It reads only record meta. A
+dataset with no reports in scope fails, leaving its published pages as they were.
 
-Outputs go under `stripy/` in each dataset's main and web buckets, as cpg-flow-stripy's did. No `-analysis` bucket.
+Outputs go under `stripy/` in each dataset's main and web buckets (`exome/stripy/` for exomes, as cpg-flow-stripy).
+No `-analysis` bucket, where cpg-flow-stripy kept its JSONs and logs.
 
 ## Loci lists and STRipy settings
 

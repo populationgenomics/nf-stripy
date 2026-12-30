@@ -20,7 +20,7 @@ include { PARSE_GFF } from './modules/local/parse_gff'
 include { JOINT_CALL } from './modules/local/joint_call'
 include { REGISTER_ANALYSIS as REGISTER_STRIPY } from './modules/local/register_analysis'
 include { REGISTER_ANALYSIS as REGISTER_JOINT_CALL } from './modules/local/register_analysis'
-include { bucket; metamistProject; toJson } from './modules/local/common'
+include { bucket; idList; metamistProject; stripyDir; toJson } from './modules/local/common'
 
 /*
  * Types only: the defaults are in nextflow.config. STRipy settings and loci lists have none there: they come from
@@ -31,8 +31,8 @@ params {
     sequencing_type: String
     accessLevel: String
     arGuid: String
-    cohorts: String? // or a list, from a config file
-    sgids: String?   // or a list, from a config file
+    cohorts: String? // or a list, from a params file: see idList
+    sgids: String?   // or a list, from a params file: see idList
     output_root: String?
 
     register: Boolean
@@ -65,11 +65,6 @@ params {
 // per-run records, in the analysis dataset: the sample sheet
 def runDir() {
     "${bucket(params.dataset, '')}/stripy/runs/${params.arGuid}"
-}
-
-// a list from config, or a comma/space separated string from the command line
-def idList(param) {
-    (param instanceof List) ? param : param.toString().tokenize(', ')
 }
 
 // the overrides merged over STRipy's own config.json: the dataset's, if it has any, else the standard ones.
@@ -119,12 +114,12 @@ def checkNoRunRecords() {
 /*
  * A sample sheet row -> meta: what the SG needs, and where its outputs go. json and html are where this run
  * publishes a new JSON and raw HTML; a reused JSON stays where its record says (meta.previous.json).
- * Everything goes under stripy/, where cpg-flow-stripy wrote: the tool and its outputs are the same, only the
+ * Everything goes under stripy/ (exome/stripy/ for exomes), where cpg-flow-stripy wrote: the tool and its outputs are the same, only the
  * orchestration differs.
  */
 def parseRow(r) {
-    def mainDir = "${bucket(r.dataset, '')}/stripy"
-    def webDir = "${bucket(r.dataset, 'web')}/stripy"
+    def mainDir = stripyDir(r.dataset, '')
+    def webDir = stripyDir(r.dataset, 'web')
     def reportDir = "${webDir}/${params.loci_version}"
     [
         id: r.sg_id,
@@ -158,21 +153,25 @@ def cramRef(fasta) {
 
 /*
  * A dataset's joint call input: [meta, every stripy JSON, record spec], or null when it would repeat the last
- * one. The JSONs sit in Autoclass buckets, where each read costs, so the joint call only runs when the set of SGs
- * with a stripy record differs from the set the last joint call linked.
+ * one. The JSONs sit in Autoclass buckets, where each read costs, so the joint call only runs when this run made a
+ * new JSON for the dataset, or the set of SGs with a stripy record differs from the set the last joint call linked.
+ *
+ * new_jsons, [[SG ID, JSON]], come straight from RUN_STRIPY: their published copies may not be there yet, or on a
+ * rerun may still be the old ones. Only the other SGs' JSONs are read from where their records say.
  */
-def jointCallInput(ds, state_file) {
+def jointCallInput(ds, state_file, new_jsons) {
     def state = new groovy.json.JsonSlurper().parseText(state_file.text)
     def sgs = state.records.keySet().sort()
     if (!sgs) {
         log.warn("${ds}: no SG has a stripy record, so no joint call")
         return null
     }
-    if (state.joint_call_sgs != null && state.joint_call_sgs.sort() == sgs) {
-        log.info("${ds}: joint call skipped, the last one already covers all ${sgs.size()} SGs with a stripy record")
+    def made = new_jsons.collectEntries { sg, json -> [(sg): json] }
+    if (!sgs.any { sg -> made.containsKey(sg) } && state.joint_call_sgs != null && state.joint_call_sgs.sort() == sgs) {
+        log.info("${ds}: joint call skipped, no new STRipy JSONs and the last one covers all ${sgs.size()} SGs with a stripy record")
         return null
     }
-    def vcfDir = "${bucket(ds, '')}/stripy/joint_call/${params.arGuid}"
+    def vcfDir = "${stripyDir(ds, '')}/joint_call/${params.arGuid}"
     def meta = [dataset: ds, vcfDir: vcfDir]
     def vcf = "${vcfDir}/joint_call.vcf.gz".toString()
     def record = toJson([
@@ -183,7 +182,7 @@ def jointCallInput(ds, state_file) {
         sgs: sgs,
         meta: [vcf_type: 'joint_call', vcf_subtype: 'stripy', dataset: ds, sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid],
     ])
-    [meta, sgs.collect { sg -> file(state.records[sg].json) }, record]
+    [meta, sgs.collect { sg -> made[sg] ?: file(state.records[sg].json) }, record]
 }
 
 workflow {
@@ -253,8 +252,14 @@ workflow {
     def gene_map = file(params.gene_map).exists()
         ? channel.value(file(params.gene_map))
         : PARSE_GFF(file(params.ensembl_gff3), params.gene_map)
+    // a dataset whose state failed has new JSONs but no state, and gets no joint call
+    def new_jsons = RUN_STRIPY.out.json.map { meta, json, _log -> [meta.dataset, [meta.id, json]] }.groupTuple()
     JOINT_CALL(
-        states.map { ds, state -> jointCallInput(ds, state) }.filter { input -> input != null },
+        states
+            .join(new_jsons, remainder: true)
+            .filter { _ds, state, _made -> state != null }
+            .map { ds, state, made -> jointCallInput(ds, state, made ?: []) }
+            .filter { input -> input != null },
         gene_map,
         params.loci_lists[params.joint_call_loci_list],
     )

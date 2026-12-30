@@ -15,29 +15,30 @@ process BUILD_SAMPLESHEET {
     path 'samplesheet.json'
 
     script:
-    // exactly one of cohorts and sgids is non-empty
-    def ids = cohorts ? "--cohorts ${cohorts.join(' ')}" : "--sgids ${sgids.join(' ')}"
     """
     printf '%s' ${shellQuote(scope)} > scope.json
 
     build_samplesheet.py \\
         --access-level ${access_level} \\
         --sequencing-type ${sequencing_type} \\
-        ${ids} \\
+        ${idArgs(cohorts, sgids)} \\
         --scope scope.json \\
         ${rerun_stripy ? '--rerun-stripy' : ''} \\
         --output samplesheet.json
     """
 
     stub:
-    // stub runs have no Metamist, so a test config hands over a prepared sheet
+    // stub runs have no Metamist, so a test config hands over a prepared sheet. The IDs are printed for the tests
     def prepared = task.ext.stub_samplesheet
-    if (prepared) {
-        "cp ${prepared} samplesheet.json"
-    }
-    else {
-        "echo '[]' > samplesheet.json"
-    }
+    """
+    echo '${idArgs(cohorts, sgids)}'
+    ${prepared ? "cp ${prepared} samplesheet.json" : "echo '[]' > samplesheet.json"}
+    """
+}
+
+// exactly one of cohorts and sgids is non-empty
+def idArgs(cohorts, sgids) {
+    cohorts ? "--cohorts ${cohorts.join(' ')}" : "--sgids ${sgids.join(' ')}"
 }
 
 // a value as one single-quoted shell word

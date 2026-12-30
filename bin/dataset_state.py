@@ -10,8 +10,8 @@ SG's record spec is built.
   index shows, queried live. Blank (with a warning) where Metamist has none
 - joint_call_sgs: the SGs linked to the latest completed, active vcf record with meta vcf_type joint_call and
   vcf_subtype stripy, or null if there is none. cpg-flow-stripy's joint calls (meta.stage only) don't count, so a
-  dataset's first nf-stripy run makes a joint call. JOINT_CALL is skipped when these are exactly the SGs with a
-  stripy record
+  dataset's first nf-stripy run makes a joint call. JOINT_CALL is skipped when the run made no new JSON and these
+  are exactly the SGs with a stripy record
 """
 
 import json

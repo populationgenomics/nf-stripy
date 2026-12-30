@@ -21,6 +21,13 @@ def bucket(ds, kind) {
         : "gs://cpg-${ds}-${name}"
 }
 
+// where a dataset's STRipy outputs go in a bucket: stripy/, or exome/stripy/ for exomes, as cpg-flow-stripy (cpg-flow
+// puts every sequencing type but genome in its own directory), so the two can't overwrite each other
+def stripyDir(ds, kind) {
+    def subdir = params.sequencing_type == 'genome' ? '' : "/${params.sequencing_type}"
+    "${bucket(ds, kind)}${subdir}/stripy".toString()
+}
+
 // what a dataset's web bucket is served as
 def webUrl(ds) {
     "https://${bucketLevel()}-web.populationgenomics.org.au/${ds}"
@@ -38,13 +45,19 @@ def listsInScope(ds) {
         .collectEntries { type, _datasets -> [(type): params.loci_lists[type]] }
 }
 
+// the IDs in a param: a comma/space separated string from the command line, or a list from a params file. The params are
+// declared String, so Nextflow has already made a list into the text '[ID1, ID2]' by the time it gets here
+def idList(param) {
+    param.toString().replaceAll(/[\[\]]/, '').tokenize(', ')
+}
+
 def toJson(value) {
     groovy.json.JsonOutput.toJson(value)
 }
 
 // a dataset's index destinations, and the report types it shows
 def indexMeta(ds) {
-    def webDir = "${bucket(ds, 'web')}/stripy"
+    def webDir = stripyDir(ds, 'web')
     [
         dataset: ds,
         project: metamistProject(ds),

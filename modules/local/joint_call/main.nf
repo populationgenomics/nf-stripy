@@ -1,7 +1,7 @@
 /*
  * Every STRipy JSON in a dataset -> one multi-sample VCF (stripy_to_vcf.py, unchanged logic), bgzipped and tabix
- * indexed (with pysam: STRipy's image has no tabix),
- * plus its record spec: type vcf, the .tbi as secondary file index, linked to every SG in the VCF.
+ * indexed (with pysam: STRipy's image has no tabix), if every JSON exists. Plus its record spec: type vcf, the
+ * .tbi as secondary file index, linked to every SG in the VCF.
  */
 process JOINT_CALL {
     tag "${meta.dataset}"
@@ -17,6 +17,14 @@ process JOINT_CALL {
 
     script:
     """
+    # a missing input is a dangling link: a record pointing at a JSON that isn't there. List them all before starting
+    missing=\$(for json in jsons/*; do [ -e "\$json" ] || echo "\$json"; done)
+    if [ -n "\$missing" ]; then
+        echo "Missing STRipy JSONs, so no joint call:" >&2
+        echo "\$missing" >&2
+        exit 1
+    fi
+
     stripy_to_vcf.py \\
         --json ${jsons.join(' ')} \\
         --output joint_call.vcf.gz \\

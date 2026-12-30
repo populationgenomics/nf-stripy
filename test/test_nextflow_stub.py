@@ -41,10 +41,10 @@ STUB_PARAMS = {
 }
 
 
-def params_file(directory: Path) -> Path:
-    """STUB_PARAMS as a params file (JSON, which -params-file reads as well as YAML)."""
+def params_file(directory: Path, extra: dict | None = None) -> Path:
+    """STUB_PARAMS, and any extra, as a params file (JSON, which -params-file reads as well as YAML)."""
     path = directory / 'params.json'
-    path.write_text(json.dumps(STUB_PARAMS))
+    path.write_text(json.dumps(STUB_PARAMS | (extra or {})))
     return path
 
 
@@ -99,7 +99,16 @@ def run(tmp_path):
     ]
     (tmp_path / 'sheet.json').write_text(json.dumps(sheet))
 
-    def _run(*args: str, joint_call_sgs: list[str] | None = None, gene_map_exists: bool = True, params: bool = True):
+    def _run(
+        *args: str,
+        joint_call_sgs: list[str] | None = None,
+        gene_map_exists: bool = True,
+        params: bool = True,
+        ids: dict[str, list[str]] | None = None,  # in the params file, instead of --cohorts
+        only: list[str] | None = None,  # the SGs to keep in the sheet, if not all
+    ):
+        if only:
+            (tmp_path / 'sheet.json').write_text(json.dumps([r for r in sheet if r['sg_id'] in only]))
         config = (
             f"process {{ withName: 'BUILD_SAMPLESHEET' {{ ext.stub_samplesheet = '{tmp_path / 'sheet.json'}' }} }}\n"
         )
@@ -117,9 +126,9 @@ def run(tmp_path):
             [
                 'nextflow', 'run', str(MAIN_NF), '-stub', '-profile', 'test',
                 '-c', str(tmp_path / 'stub.config'),
-                *(['-params-file', str(params_file(tmp_path))] if params else []),
+                *(['-params-file', str(params_file(tmp_path, ids))] if params else []),
                 '-with-trace', str(trace),
-                '--cohorts', 'COH1',
+                *([] if ids else ['--cohorts', 'COH1']),
                 '--output_root', str(out),
                 '--gene_map', str(gene_map),
                 '--ensembl_gff3', str(data / 'gff3.gz'),
@@ -229,12 +238,41 @@ def test_full_run(run):
         assert spec['secondary'] == {'index': f'{spec["output"]}.tbi'}
 
 
-def test_joint_call_skipped_when_sgs_unchanged(run):
-    result, _out, trace, _work = run(joint_call_sgs=['CPG2', 'CPG1'])
+@pytest.mark.parametrize('param', ['cohorts', 'sgids'])
+def test_id_list_in_params_file(run, param):
+    result, _out, _trace, work = run(ids={param: ['ID1', 'ID2']})
     assert result.returncode == 0, result.stdout + result.stderr
-    # rdnow's last joint call covers CPG1 and CPG2 already; perth-neuro's (the same stub list) doesn't cover CPG4
+    printed = [path.read_text().splitlines() for path in work.glob('*/*/.command.out')]
+    assert [f'--{param} ID1 ID2'] in printed
+
+
+def test_exome_outputs_have_their_own_directory(run):
+    result, out, _trace, work = run('--sequencing_type', 'exome')
+    assert result.returncode == 0, result.stdout + result.stderr
+    outputs = {path for path in published(out) if '/runs/' not in path}
+    assert outputs
+    assert all(path.split('/')[2:4] == ['exome', 'stripy'] for path in outputs), outputs
+    assert record(work, 'CPG1.record.json')['output'] == str(out / 'rdnow/main/exome/stripy/CPG1.stripy.json')
+
+
+def test_joint_call_skipped_when_sgs_unchanged(run):
+    result, _out, trace, _work = run(joint_call_sgs=['CPG2'], only=['CPG2', 'CPG3', 'CPG4'])
+    assert result.returncode == 0, result.stdout + result.stderr
+    # rdnow has no new JSON, and its last joint call covers CPG2; perth-neuro has a new one, CPG4's
     assert tasks(trace, 'JOINT_CALL') == {'perth-neuro'}
     assert 'rdnow: joint call skipped' in result.stdout + (Path(_work).parent / '.nextflow.log').read_text()
+
+
+def test_new_json_remakes_the_joint_call_from_the_task_output(run):
+    # the last joint call covers rdnow's SGs already, but CPG1's JSON is new
+    result, _out, trace, work = run(joint_call_sgs=['CPG1', 'CPG2'])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert tasks(trace, 'JOINT_CALL') == {'rdnow', 'perth-neuro'}
+    # CPG1's is RUN_STRIPY's own output, not the published copy; CPG2's is where its record says
+    [new] = work.glob('*/*/jsons/CPG1.stripy.json')
+    [reused] = work.glob('*/*/jsons/CPG2.stripy.json')
+    assert new.resolve().is_relative_to(work.resolve())
+    assert reused.resolve() == (work.parent / 'data' / 'CPG2.stripy.json').resolve()
 
 
 def test_gene_map_built_when_missing(run, tmp_path):
@@ -282,10 +320,12 @@ STATE = {
 }
 
 
-def run_index(tmp_path: Path, *args: str) -> tuple[subprocess.CompletedProcess, Path, Path]:
+def run_index(
+    tmp_path: Path, *args: str, state_data: dict | None = None, extra: dict | None = None
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
     """Run stripy_index.nf in stub mode, with a prepared dataset state standing in for Metamist."""
     state = tmp_path / 'state.json'
-    state.write_text(json.dumps(STATE))
+    state.write_text(json.dumps(state_data or STATE))
     config = tmp_path / 'stub.config'
     config.write_text(f"process {{ withName: 'DATASET_STATE' {{ ext.stub_state = '{state}' }} }}\n")
     out = tmp_path / 'results'
@@ -293,7 +333,7 @@ def run_index(tmp_path: Path, *args: str) -> tuple[subprocess.CompletedProcess, 
         [
             'nextflow', 'run', str(INDEX_NF), '-stub', '-profile', 'test',
             '-c', str(config),
-            '-params-file', str(params_file(tmp_path)),
+            '-params-file', str(params_file(tmp_path, extra)),
             '--dataset', 'rdnow',
             '--output_root', str(out),
             *args,
@@ -322,6 +362,31 @@ def test_index_workflow(tmp_path):
     assert spec['sgs'] == ['CPG1']  # CPG2 has no report in scope, so it isn't on the page
     assert spec['meta']['report_type'] == 'index'
     assert spec['meta']['report_subtype'] == 'stripy'
+
+
+def test_index_datasets_list_in_params_file(tmp_path):
+    datasets = ['rdnow', 'udn-aus']
+    extra = {'index_datasets': datasets, 'loci_list_datasets': {'paediatric': datasets}}
+    result, out, _work = run_index(tmp_path, '--accessLevel', 'test', extra=extra)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert {path.split('/')[0] for path in published(out)} == set(datasets)
+
+
+def test_exome_index_has_its_own_directory(tmp_path):
+    result, out, work = run_index(tmp_path, '--accessLevel', 'test', '--sequencing_type', 'exome')
+    assert result.returncode == 0, result.stdout + result.stderr
+    pages = {f'rdnow/test-web/exome/stripy/{VERSION}/rdnow_index.html', 'rdnow/test-web/exome/stripy/rdnow_index.html'}
+    assert published(out) == pages
+    spec = record(work, 'index.record.json')
+    assert {spec['output'], spec['secondary']['latest']} == {str(out / page) for page in pages}
+
+
+def test_empty_index_fails_and_publishes_nothing(tmp_path):
+    result, out, _work = run_index(
+        tmp_path, '--accessLevel', 'test', state_data=STATE | {'records': {}, 'metadata': {}}
+    )
+    assert result.returncode != 0
+    assert published(out) == set()
 
 
 def test_index_workflow_refuses_standard(tmp_path):
