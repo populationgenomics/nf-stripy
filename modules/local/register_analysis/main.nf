@@ -17,10 +17,18 @@ process REGISTER_ANALYSIS {
     def attempts = wait_minutes * 6
     """
     # publishDir copies asynchronously, so the outputs may not be in GCS yet. A new python per check, as cpg_utils
-    # caches what it finds for the life of the process
+    # caches what it finds for the life of the process. The check exits 3 while a file is missing; any other failure
+    # (e.g. no GCS access) is no reason to wait, so it stops the task at once with the check's own error
     for i in \$(seq ${attempts}); do
-        python3 -c "import json, sys; from cpg_utils.existence_checks import exists; spec = json.load(open(sys.argv[1])); sys.exit(not all(map(exists, [spec['output'], *spec['secondary'].values()])))" \\
-            ${spec} && break
+        rc=0
+        python3 -c "import json, sys; from cpg_utils.existence_checks import exists; spec = json.load(open(sys.argv[1])); sys.exit(0 if all(map(exists, [spec['output'], *spec['secondary'].values()])) else 3)" \\
+            ${spec} || rc=\$?
+        if [ \$rc -eq 0 ]; then
+            break
+        elif [ \$rc -ne 3 ]; then
+            echo "Existence check failed (exit \$rc), not waiting for files" >&2
+            exit \$rc
+        fi
         sleep 10
     done
 
